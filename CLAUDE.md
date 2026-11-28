@@ -92,6 +92,28 @@ Three systems hold data:
 | `test/*.test.js` | `node --test`, no test framework |
 | `vercel.json` | `outputDirectory: public`, an **empty** `buildCommand` (which also suppresses framework detection), 60s `maxDuration` for the backfill, the import and the scanner, `includeFiles` so the pass routes get the template and the certificates, the host-scoped redirect of `/` to `/join/`, and the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`. The dev server reads this file, so `npm run verify` covers them |
 
+## A second cafe (`BRAND`)
+
+The same code serves Orto (Dubai) from its own Vercel project, `orto-loyalty`,
+with `BRAND=orto`. Unset, everything is La Bottega Milanese exactly as before.
+
+| Path | What it is |
+|---|---|
+| `lib/brand.js` | Name, QR prefix (`ORTO:`), serial prefix, clock, phone country, pass colours, Google Wallet class, per brand. Also `dbPath` and `dbHeaders`, used by both PostgREST clients |
+| `brands/<key>/brand.json` | The brand's values |
+| `brands/<key>/pages.json` | `[from, to]` pairs `scripts/build-brand.mjs` applies to the two static pages at build time. Each `from` must be found exactly once, so rewording a page fails that brand's build until its pair is updated |
+| `brands/<key>/pass-art/` | Source artwork: `logo.png`, `icon.png`, `stamp.png`, `strip-default.png`. `python3 scripts/build-pass-art.py --brand <key>` builds `pass-template/` and `public/join/` beside it |
+| `supabase/migrations/008_orto_cafe.sql` | Orto's tables and functions: the originals under an `orto_` prefix, in the same database |
+
+Orto's deployment does **not** hold the service key. `SUPABASE_SERVICE_KEY`
+there is the project's public (anon) key, and `DB_ACCESS_KEY` is a secret the
+row-level policies on the `orto_` tables check (`x-tenant-key` header,
+`public.orto_access_ok()`). It can reach Orto's rows and none of La Bottega's.
+Do not "fix" it by giving it the service key.
+
+Orto has no PassKit history (`"passkit": false`), so a QR that is not `ORTO:`
+is answered "not an Orto card" and never reaches the PassKit path.
+
 ## Rules that are easy to break
 
 - **The client is not trusted.** The server decides the redeem cost; the
