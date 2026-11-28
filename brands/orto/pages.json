@@ -1,0 +1,19 @@
+{
+  "public/join/index.html": [
+    ["<meta name=\"theme-color\" content=\"#000000\">", "<meta name=\"theme-color\" content=\"#E8DEBB\">"],
+    ["<title>Join La Bottega Milanese loyalty</title>", "<title>Join Orto loyalty</title>"],
+    ["--bg: #000; --card: #1c1c1e; --fill: rgba(120, 120, 128, 0.18); --fill-strong: rgba(120, 120, 128, 0.32);", "--bg: #E8DEBB; --card: #F3ECD6; --fill: rgba(69, 68, 43, 0.10); --fill-strong: rgba(69, 68, 43, 0.20);"],
+    ["--sep: rgba(84, 84, 88, 0.55); --text: #f5f5f7; --text-2: rgba(235, 235, 245, 0.62); --text-3: rgba(235, 235, 245, 0.4);", "--sep: rgba(69, 68, 43, 0.30); --text: #2B2C1A; --text-2: rgba(43, 44, 26, 0.74); --text-3: rgba(43, 44, 26, 0.52);"],
+    ["--accent: #0a84ff; --accent-ink: #fff; --green: #30d158; --red: #ff453a;", "--accent: #45442B; --accent-ink: #F6F1DF; --green: #4F6B33; --red: #B3261E;"],
+    [".brand img { width: 150px; height: auto; }", ".brand img { width: 118px; height: auto; }"],
+    ["<img src=\"/join/logo-white.png\" alt=\"La Bottega Milanese\" width=\"150\" height=\"84\">", "<img src=\"/join/logo.png\" alt=\"Orto\" width=\"118\" height=\"148\">"],
+    ["placeholder=\"07700 900000 or +39 …\"", "placeholder=\"050 123 4567 or +44 …\""],
+    ["Outside the UK, start with your country code.", "Outside the UAE, start with your country code."],
+    ["Keep me posted about offers and news from La Bottega Milanese.", "Keep me posted about offers and news from Orto."],
+    ["<p class=\"fine\">By joining you agree to our <a href=\"https://www.labottegamilanese.co.uk/policies/terms-of-service\" id=\"termsLink\" target=\"_blank\" rel=\"noopener\">terms</a> and <a href=\"https://www.labottegamilanese.co.uk/policies/privacy-policy\" id=\"privacyLink\" target=\"_blank\" rel=\"noopener\">privacy policy</a>.</p>", "<p class=\"fine\">We use your details to run your loyalty card.</p>"],
+    ["placeholder=\"you@example.com or 07700 900000\"", "placeholder=\"you@example.com or 050 123 4567\""]
+  ],
+  "public/index.html": [
+    ["<p>La Bottega Milanese</p>", "<p>Orto</p>"]
+  ]
+}

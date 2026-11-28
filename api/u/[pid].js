@@ -51,7 +51,7 @@ function createHandler(deps = {}) {
     // the LBM: QR that is their balance at the till -- to anyone who glanced
     // at the front of their card. api/pass/:serial gates that same download
     // on the download token, and so does api/gwallet/:serial.
-    if (!/^[A-Za-z0-9_-]{10,40}$/.test(pid) || /^LBM-/i.test(pid)) return go(FALLBACK);
+    if (!/^[A-Za-z0-9_-]{10,40}$/.test(pid) || /^LBM-/i.test(pid) || pid.toUpperCase().startsWith(members.SERIAL_PREFIX)) return go(FALLBACK);
     const log = (f) => console.log(JSON.stringify({ src: 'upgrade-link', pid, ...f }));
     let member;
     try {
@@ -78,7 +78,7 @@ function createHandler(deps = {}) {
       log({ event: 'pass', memberId: member.id, serial: member.pass_serial });
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/vnd.apple.pkpass');
-      res.setHeader('Content-Disposition', 'inline; filename="la-bottega-milanese.pkpass"');
+      res.setHeader('Content-Disposition', `inline; filename="${require('../../lib/brand').brand().passFileName}.pkpass"`);
       res.setHeader('Cache-Control', 'no-store');
       return res.end(buf);
     } catch (err) {

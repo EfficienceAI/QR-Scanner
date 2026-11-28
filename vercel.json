@@ -1,5 +1,5 @@
 {
-  "buildCommand": "",
+  "buildCommand": "node scripts/build-brand.mjs",
   "outputDirectory": "public",
   "functions": {
     "api/admin/backfill.js": {
@@ -13,15 +13,15 @@
     },
     "api/pass/*.js": {
       "maxDuration": 60,
-      "includeFiles": "{pass-template,certs}/**"
+      "includeFiles": "{pass-template,certs,brands}/**"
     },
     "api/wallet/v1/passes/*/*.js": {
       "maxDuration": 60,
-      "includeFiles": "{pass-template,certs}/**"
+      "includeFiles": "{pass-template,certs,brands}/**"
     },
     "api/u/*.js": {
       "maxDuration": 60,
-      "includeFiles": "{pass-template,certs}/**"
+      "includeFiles": "{pass-template,certs,brands}/**"
     }
   },
   "redirects": [
@@ -53,6 +53,17 @@
         {
           "type": "host",
           "value": "www.labottegamilanesesignup.co.uk"
+        }
+      ],
+      "destination": "/join/",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "orto-loyalty.vercel.app"
         }
       ],
       "destination": "/join/",

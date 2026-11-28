@@ -14,7 +14,7 @@ const T = require('../lib/time');
  * test suite failed outright on a machine that had SHOP_TIMEZONE set.
  */
 function tz() {
-  return process.env.SHOP_TIMEZONE || 'Europe/London';
+  return require('../lib/brand').brand().timezone;
 }
 
 /**

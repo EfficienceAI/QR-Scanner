@@ -1,0 +1,17 @@
+{
+  "name": "Orto",
+  "qrPrefix": "ORTO:",
+  "serialPrefix": "ORTO-",
+  "timezone": "Asia/Dubai",
+  "phoneCountry": "971",
+  "countryCode": "AE",
+  "website": "https://www.instagram.com/ortodubai/",
+  "passFileName": "orto",
+  "passDescription": "Orto loyalty card",
+  "passBackgroundColor": "rgb(232, 222, 187)",
+  "passForegroundColor": "rgb(52, 60, 38)",
+  "passLabelColor": "rgb(96, 104, 72)",
+  "walletClassSuffix": "orto-loyalty",
+  "walletBackgroundHex": "#E8DEBB",
+  "dbPrefix": "orto_"
+}

@@ -24,10 +24,17 @@ import os
 import shutil, sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-ART = os.path.join(ROOT, 'pass-art')
-OUT = os.path.join(ROOT, 'pass-template')
+# `--brand <key>` builds a second cafe's artwork from brands/<key>/pass-art into
+# brands/<key>/pass-template and brands/<key>/public/join. Its source files are
+# logo.png (transparent, in the colour that reads on the pass background),
+# icon.png (square), stamp.png (what fills a stamp) and strip-default.png.
+BRAND = sys.argv[sys.argv.index('--brand') + 1] if '--brand' in sys.argv else None
+BASE = os.path.join(ROOT, 'brands', BRAND) if BRAND else ROOT
+ART = os.path.join(BASE, 'pass-art')
+OUT = os.path.join(BASE, 'pass-template')
+WEB = os.path.join(BASE, 'public', 'join')
 STAMPS = 9
-THEMES = {'default': 'strip-default.png', 'christmas': 'strip-christmas.png'}
+THEMES = {'default': 'strip-default.png'} if BRAND else {'default': 'strip-default.png', 'christmas': 'strip-christmas.png'}
 
 # Apple point sizes
 STRIP_PT = (375, 144)
@@ -97,6 +104,12 @@ def build_logo(src):
         canvas.alpha_composite(r, ((box - r.width) // 2, (box - r.height) // 2))
         canvas.save(os.path.join(OUT, 'common', f'logo{suffix}.png'), optimize=True)
 
+def build_square_icon(src):
+    # a brand's icon.png is already the square it wants shown
+    for scale, suffix in ((1, ''), (2, '@2x'), (3, '@3x')):
+        px = ICON_PT * scale
+        src.resize((px, px), Image.LANCZOS).convert('RGB').save(os.path.join(OUT, 'common', f'icon{suffix}.png'), optimize=True)
+
 def build_icon(src):
     # the crest only: the wordmark is unreadable at 29 points
     w, h = src.size
@@ -113,9 +126,12 @@ def build_icon(src):
 
 def main():
     os.makedirs(os.path.join(OUT, 'common'), exist_ok=True)
-    bean = trim(load('bean.png'))
-    build_logo(load('logo-white.png'))
-    build_icon(load('logo-on-black.png'))
+    bean = trim(load('stamp.png' if BRAND else 'bean.png'))
+    build_logo(load('logo.png' if BRAND else 'logo-white.png'))
+    if BRAND:
+        build_square_icon(load('icon.png'))
+    else:
+        build_icon(load('logo-on-black.png'))
     for theme, src_name in THEMES.items():
         src = load(src_name)
         tdir = os.path.join(OUT, theme)
@@ -128,13 +144,13 @@ def main():
         print(f'{theme}: {3 * (STAMPS + 2)} strip images')
         # Google Wallet shows the same stamp photo as an image module, fetched
         # from a public URL: the @2x strips, served from the join page's folder.
-        web = os.path.join(ROOT, 'public', 'join', 'stamps', theme)
+        web = os.path.join(WEB, 'stamps', theme)
         os.makedirs(web, exist_ok=True)
         for n in range(STAMPS + 1):
             shutil.copyfile(os.path.join(tdir, f'strip-{n}@2x.png'), os.path.join(web, f'strip-{n}.png'))
     print('common: logo + icon at 3 sizes')
     # Google's programme logo: shown in a circle on the card, so the crest on black.
-    load('logo-on-black.png').convert('RGB').resize((660, 660), Image.LANCZOS).save(os.path.join(ROOT, 'public', 'join', 'wallet-logo.png'), optimize=True)
+    load('icon.png' if BRAND else 'logo-on-black.png').convert('RGB').resize((660, 660), Image.LANCZOS).save(os.path.join(WEB, 'wallet-logo.png'), optimize=True)
     print('web: stamp strips for Google Wallet + wallet-logo.png')
 
 if __name__ == '__main__':
