@@ -13,5 +13,6 @@
   "passLabelColor": "rgb(96, 104, 72)",
   "walletClassSuffix": "orto-loyalty",
   "walletBackgroundHex": "#E8DEBB",
-  "dbPrefix": "orto_"
+  "dbPrefix": "orto_",
+  "passkit": false
 }

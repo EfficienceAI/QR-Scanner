@@ -321,6 +321,15 @@ module.exports = async function handler(req, res) {
   const nativeId = members.memberIdFromQr(body.qr_data);
   if (nativeId) return nativeScan.handle(nativeId, { action, body, cfg, res, requestId, log });
 
+  // A cafe that never had PassKit passes has nothing below to fall through
+  // to, and staff were told "PASSKIT_API_KEY and PASSKIT_API_SECRET must be
+  // set" for a code that was simply somebody else's card.
+  const shop = require('../lib/brand').brand();
+  if (!shop.passkit) {
+    log({ warn: 'not_our_card' });
+    return send(res, 404, { ok: false, error: 'member_not_found', message: `That is not an ${shop.name} loyalty card.` });
+  }
+
   if (!ref) {
     return send(res, 400, { ok: false, error: 'missing_qr_data', message: 'Scan a customer QR code first.' });
   }
