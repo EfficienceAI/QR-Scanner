@@ -147,11 +147,15 @@
     el.classList.toggle('bad', bad);
     if (msg) el.querySelector('.err').textContent = msg;
   }
+  // Digits from an Arabic keyboard count as digits; spaces, brackets and dashes are dropped.
+  function plainNumber(v) {
+    return String(v || '').replace(/[\u0660-\u0669\u06f0-\u06f9]/g, function (c) { return String(c.charCodeAt(0) & 15); }).replace(/[\s().\-\u2010-\u2015\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  }
   function validate() {
     var ok = true;
     var name = document.getElementById('full_name').value.trim();
     var email = document.getElementById('email').value.trim();
-    var phone = document.getElementById('phone').value.replace(/[\s().-]/g, '');
+    var phone = plainNumber(document.getElementById('phone').value);
     mark('f-name', name.length < 2); if (name.length < 2) ok = false;
     var emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email); mark('f-email', !emailOk); if (!emailOk) ok = false;
     var phoneOk = /^(\+|00)?\d{7,15}$/.test(phone); mark('f-phone', !phoneOk); if (!phoneOk) ok = false;
@@ -232,7 +236,7 @@
     var alertLost = document.getElementById('lostAlert');
     alertLost.classList.remove('show');
     var value = document.getElementById('lostId').value.trim();
-    var looksRight = value.indexOf('@') >= 0 ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) : /^(\+|00)?\d{7,15}$/.test(value.replace(/[\s().-]/g, ''));
+    var looksRight = value.indexOf('@') >= 0 ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) : /^(\+|00)?\d{7,15}$/.test(plainNumber(value));
     mark('f-lost', !looksRight); if (!looksRight) return;
     var btn = document.getElementById('lostBtn'); btn.disabled = true; btn.textContent = 'Sending…';
     try {

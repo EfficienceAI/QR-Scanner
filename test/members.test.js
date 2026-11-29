@@ -118,3 +118,21 @@ test('memberIdFromQr demands a real UUID, not merely 36 of the right characters'
   assert.equal(M.memberIdFromQr(''), null);
   assert.equal(M.memberIdFromQr(null), null);
 });
+
+test('Orto: UAE numbers in every usual spelling are one number, and a visitor needs a country code', () => {
+  const uae = (n) => M.normalizePhone(n, '971', [8, 9]);
+  for (const n of ['050 123 4567', '0501234567', '501234567', '+971 50 123 4567', '+971501234567', '00971 50 123 4567',
+    '971501234567', '+971 050 123 4567', '+971 (0)50 123 4567', '971 050 123 4567', '050-123-4567',
+    '٠٥٠١٢٣٤٥٦٧', '+٩٧١ 50 123 4567']) {
+    assert.equal(uae(n), '+971501234567', n);
+  }
+  assert.equal(uae('04 123 4567'), '+97141234567', 'a Dubai landline');
+  assert.equal(uae('+44 7700 900123'), '+447700900123', 'a visitor with a country code');
+  assert.equal(uae('+1 (415) 555-0199'), '+14155550199');
+  assert.equal(uae('07700 900123'), null, 'a UK mobile with no country code is not stored as a UAE number');
+  assert.equal(uae('0501234'), null, 'too short');
+  assert.equal(uae('+971 50 123 45678'), null, 'too long');
+  // La Bottega (no home-number lengths) is exactly as before.
+  assert.equal(M.normalizePhone('07700 900123', '44', undefined), '+447700900123');
+  assert.equal(M.normalizePhone('٠٧٧٠٠٩٠٠١٢٣', '44', undefined), '+447700900123');
+});

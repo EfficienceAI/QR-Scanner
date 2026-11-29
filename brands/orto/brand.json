@@ -4,6 +4,7 @@
   "serialPrefix": "ORTO-",
   "timezone": "Asia/Dubai",
   "phoneCountry": "971",
+  "phoneNationalLengths": [8, 9],
   "countryCode": "AE",
   "website": "https://www.instagram.com/ortodubai/",
   "passFileName": "orto",
