@@ -12,6 +12,8 @@
   "passForegroundColor": "rgb(240, 226, 200)",
   "passLabelColor": "rgb(214, 196, 160)",
   "passNameLabel": "بسٹرو ۸۰۴",
+  "passStampStyle": "none",
+  "passShowReward": false,
   "walletClassSuffix": "bistro804-loyalty",
   "walletBackgroundHex": "#01411C",
   "dbPrefix": "bistro804_",
