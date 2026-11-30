@@ -82,7 +82,7 @@ test('BRAND=bistro804 in a fresh process: its card, its Urdu name label, UK numb
     const member = { id: '11111111-2222-4333-8444-555555555555', full_name: 'Mohammed Vali', points: 3, pass_serial: m.newSerial(), pass_auth_token: 'a'.repeat(24), created_at: '2026-11-30T00:00:00Z' };
     const json = p.buildPassJson(member, p.settings({ BRAND: 'bistro804', APPLE_TEAM_ID: 'T', PASS_TYPE_ID: 'pass.x', PUBLIC_BASE_URL: 'https://x.test' }));
     console.log(JSON.stringify({ qr: m.qrMessage(member), orto: m.memberIdFromQr('ORTO:' + member.id), serial: member.pass_serial, phone: m.normalizePhone('07700 900123'),
-      org: json.organizationName, bg: json.backgroundColor, fields: json.storeCard.secondaryFields.map((f) => [f.label, f.value, f.textAlignment]), header: json.storeCard.headerFields[0].label,
+      org: json.organizationName, bg: json.backgroundColor, fields: json.storeCard.secondaryFields.map((f) => [f.label, f.value, f.textAlignment]), aux: json.storeCard.auxiliaryFields.map((f) => [f.label, f.value, f.textAlignment]), header: json.storeCard.headerFields[0].label,
       table: b.dbPath('/members'), themes: p._internals.THEMES }));
   `;
   const out = JSON.parse(execFileSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { ...process.env, BRAND: 'bistro804' } }).toString());
@@ -95,6 +95,8 @@ test('BRAND=bistro804 in a fresh process: its card, its Urdu name label, UK numb
   assert.equal(out.header, 'POINTS');
   // the owner's ask, 30 Nov 2026: no stamps-left line on the front, the name in the middle under the logo banner
   assert.deepEqual(out.fields, [['بسٹرو ۸۰۴', 'Mohammed Vali', 'PKTextAlignmentCenter']]);
+  // "we want the circles on here, and the points to show": the banner is the name in big letters, so the nine circles are a row under the customer's name
+  assert.deepEqual(out.aux, [['STAMPS', '\u25CF \u25CF \u25CF \u25CB \u25CB \u25CB \u25CB \u25CB \u25CB', 'PKTextAlignmentCenter']]);
   assert.equal(out.table, '/bistro804_members');
   assert.deepEqual(out.themes, ['default']);
 });
