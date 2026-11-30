@@ -111,6 +111,19 @@ row-level policies on the `orto_` tables check (`x-tenant-key` header,
 `public.orto_access_ok()`). It can reach Orto's rows and none of La Bottega's.
 Do not "fix" it by giving it the service key.
 
+**Bistro 804** (West Yorkshire) is the third: `BRAND=bistro804`, Vercel project
+`bistro804-loyalty`, tables under `bistro804_` (migration 009), the same
+key-checked access. Deploy it from this checkout with
+`VERCEL_ORG_ID=... VERCEL_PROJECT_ID=<bistro804-loyalty's id> npx vercel deploy --prod --yes`
+(the linked project in `.vercel/` is Orto's).
+
+**Seasons.** A brand's artwork sets are the `strip-<theme>.png` files in its
+`pass-art/` (and an optional `logo-<theme>.png` beside each). `PASS_THEME=auto`
+picks one from `"seasons"` in its brand.json: `{ "theme", "from", "to" }` with
+`MM-DD` dates, or `YYYY-MM-DD` for a date that moves (Eid). A season with no
+built artwork is skipped. After a change: rebuild the art, deploy, then
+`POST /api/admin/refresh` so every phone re-downloads its card.
+
 Orto has no PassKit history (`"passkit": false`), so a QR that is not `ORTO:`
 is answered "not an Orto card" and never reaches the PassKit path.
 

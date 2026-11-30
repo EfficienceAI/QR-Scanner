@@ -327,7 +327,7 @@ module.exports = async function handler(req, res) {
   const shop = require('../lib/brand').brand();
   if (!shop.passkit) {
     log({ warn: 'not_our_card' });
-    return send(res, 404, { ok: false, error: 'member_not_found', message: `That is not an ${shop.name} loyalty card.` });
+    return send(res, 404, { ok: false, error: 'member_not_found', message: `That is not ${/^[aeio]/i.test(shop.name) ? 'an' : 'a'} ${shop.name} loyalty card.` });
   }
 
   if (!ref) {
