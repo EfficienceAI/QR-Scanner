@@ -16,6 +16,7 @@ const passkit = require('../lib/passkit');
 const ledger = require('../lib/ledger');
 const members = require('../lib/members');
 const nativeScan = require('../lib/native-scan');
+const { db: defaultDb } = require('../lib/db');
 const { after } = require('../lib/after');
 
 const SOURCE_TAG = 'loyalty-scanner';
@@ -296,6 +297,34 @@ function respondThenRecord(res, payload, event, log, alsoAfter) {
   return recorded;
 }
 
+/**
+ * The member behind a PassKit card that PassKit could not serve, when the
+ * scan may be answered from our own records instead:
+ *  - PassKit says there is no such member (404) and we hold one under that
+ *    PassKit id, or
+ *  - we marked the card as taken out of PassKit (passkit_retired_at), whatever
+ *    PassKit answered -- its status for a deleted member is not documented for
+ *    every route, and a retired card must never depend on it.
+ * Any other PassKit failure for a card PassKit still holds is NOT answered
+ * from our records: PassKit is that card's balance of record, and stamping
+ * our copy while PassKit is merely unwell would split the two.
+ * Never throws: on any doubt the caller falls through to the PassKit error.
+ */
+async function retiredMember(ref, err, log) {
+  try {
+    if (!ref || !ref.id || !defaultDb.enabled()) return null;
+    if (err.status === 401 || err.status === 403) return null;
+    const member = await members.findByPasskitId(ref.id);
+    if (!member) return null;
+    if (!member.passkit_retired_at && err.status !== 404) return null;
+    log({ passkit_retired: true, marked: Boolean(member.passkit_retired_at), passkitStatus: err.status });
+    return member;
+  } catch (e) {
+    log({ warn: 'retired_lookup_failed', message: e.message });
+    return null;
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -448,6 +477,11 @@ module.exports = async function handler(req, res) {
   } catch (err) {
     if (err instanceof passkit.PassKitError) {
       log({ error: 'passkit', status: err.status, message: err.message, path: err.path });
+      // A card we have taken out of PassKit is still in the customer's Wallet
+      // and still shows the same QR. PassKit no longer knows it; our members
+      // table does, with the balance, so the scan is served from there.
+      const retired = await retiredMember(ref, err, log);
+      if (retired) return nativeScan.handle(retired.id, { action, body, cfg, res, requestId, log });
       if (err.status === 404) {
         return send(res, 404, { ok: false, error: 'member_not_found', message: 'No loyalty member matches this QR code.' });
       }
