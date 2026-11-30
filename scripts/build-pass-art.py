@@ -34,11 +34,16 @@ ART = os.path.join(BASE, 'pass-art')
 OUT = os.path.join(BASE, 'pass-template')
 WEB = os.path.join(BASE, 'public', 'join')
 STAMPS = 9
-THEMES = {'default': 'strip-default.png'} if BRAND else {'default': 'strip-default.png', 'christmas': 'strip-christmas.png'}
+# A brand's themes are whatever strips it has: strip-default.png, strip-christmas.png,
+# strip-eid.png ... each becomes pass-template/<theme>/. A logo-<theme>.png beside
+# one is that season's logo.
+THEMES = ({f[len('strip-'):-len('.png')]: f for f in sorted(os.listdir(ART)) if f.startswith('strip-') and f.endswith('.png')}
+          if BRAND else {'default': 'strip-default.png', 'christmas': 'strip-christmas.png'})
 
 # Apple point sizes
 STRIP_PT = (375, 144)
 LOGO_PT = 50          # square logo, height-limited (Apple allows up to 160 x 50)
+LOGO_W_PT = 160
 ICON_PT = 29
 
 def load(name):
@@ -94,15 +99,19 @@ def trim(im):
     bbox = im.getchannel('A').getbbox()
     return im.crop(bbox) if bbox else im
 
-def build_logo(src):
+def build_logo(src, folder='common'):
     im = trim(src)
+    wide = im.width > im.height * 1.15   # a wordmark: Apple allows up to 160 x 50 points
     for scale, suffix in ((1, ''), (2, '@2x'), (3, '@3x')):
         box = LOGO_PT * scale
-        s = min(box / im.width, box / im.height)
+        s = min((LOGO_W_PT * scale if wide else box) / im.width, box / im.height)
         r = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
-        canvas = Image.new('RGBA', (box, box), (0, 0, 0, 0))
-        canvas.alpha_composite(r, ((box - r.width) // 2, (box - r.height) // 2))
-        canvas.save(os.path.join(OUT, 'common', f'logo{suffix}.png'), optimize=True)
+        if wide:
+            canvas = r
+        else:
+            canvas = Image.new('RGBA', (box, box), (0, 0, 0, 0))
+            canvas.alpha_composite(r, ((box - r.width) // 2, (box - r.height) // 2))
+        canvas.save(os.path.join(OUT, folder, f'logo{suffix}.png'), optimize=True)
 
 def build_square_icon(src):
     # a brand's icon.png is already the square it wants shown
@@ -136,6 +145,8 @@ def main():
         src = load(src_name)
         tdir = os.path.join(OUT, theme)
         os.makedirs(tdir, exist_ok=True)
+        if BRAND and os.path.exists(os.path.join(ART, f'logo-{theme}.png')):
+            build_logo(load(f'logo-{theme}.png'), theme)
         for scale, suffix in ((1, ''), (2, '@2x'), (3, '@3x')):
             base = fit_strip(src, scale)
             base.convert('RGB').save(os.path.join(tdir, f'strip-plain{suffix}.png'), optimize=True)

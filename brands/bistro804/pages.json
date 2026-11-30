@@ -1,0 +1,46 @@
+{
+  "public/join/index.html": [
+    [
+      "<meta name=\"theme-color\" content=\"#000000\">",
+      "<meta name=\"theme-color\" content=\"#01411C\">"
+    ],
+    [
+      "<title>Join La Bottega Milanese loyalty</title>",
+      "<title>Join Bistro 804 loyalty</title>"
+    ],
+    [
+      "--bg: #000; --card: #1c1c1e; --fill: rgba(120, 120, 128, 0.18); --fill-strong: rgba(120, 120, 128, 0.32);",
+      "--bg: #01411C; --card: #0B4F28; --fill: rgba(233, 213, 181, 0.10); --fill-strong: rgba(233, 213, 181, 0.20);"
+    ],
+    [
+      "--sep: rgba(84, 84, 88, 0.55); --text: #f5f5f7; --text-2: rgba(235, 235, 245, 0.62); --text-3: rgba(235, 235, 245, 0.4);",
+      "--sep: rgba(233, 213, 181, 0.28); --text: #F0E2C8; --text-2: rgba(240, 226, 200, 0.74); --text-3: rgba(240, 226, 200, 0.50);"
+    ],
+    [
+      "--accent: #0a84ff; --accent-ink: #fff; --green: #30d158; --red: #ff453a;",
+      "--accent: #E9D5B5; --accent-ink: #01411C; --green: #8FE0A4; --red: #FF9A8F;"
+    ],
+    [
+      ".brand img { width: 150px; height: auto; }",
+      ".brand img { width: 132px; height: auto; }"
+    ],
+    [
+      "<img src=\"/join/logo-white.png\" alt=\"La Bottega Milanese\" width=\"150\" height=\"84\">",
+      "<img src=\"/join/logo.png\" alt=\"Bistro 804\" width=\"132\" height=\"136\">"
+    ],
+    [
+      "Keep me posted about offers and news from La Bottega Milanese.",
+      "Keep me posted about offers and news from Bistro 804."
+    ],
+    [
+      "<p class=\"fine\">By joining you agree to our <a href=\"https://www.labottegamilanese.co.uk/policies/terms-of-service\" id=\"termsLink\" target=\"_blank\" rel=\"noopener\">terms</a> and <a href=\"https://www.labottegamilanese.co.uk/policies/privacy-policy\" id=\"privacyLink\" target=\"_blank\" rel=\"noopener\">privacy policy</a>.</p>",
+      "<p class=\"fine\">We use your details to run your loyalty card.</p>"
+    ]
+  ],
+  "public/index.html": [
+    [
+      "<p>La Bottega Milanese</p>",
+      "<p>Bistro 804</p>"
+    ]
+  ]
+}

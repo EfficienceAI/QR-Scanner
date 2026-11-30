@@ -75,3 +75,51 @@ test('the page branding step leaves no trace of the other cafe, and fails on a m
   assert.throws(() => applyBrand('orto', { root, log: () => {} }), /expected exactly one/);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('BRAND=bistro804 in a fresh process: its card, its Urdu name label, UK numbers, its tables', () => {
+  const script = `
+    const m = require('./lib/members'); const p = require('./lib/pass'); const b = require('./lib/brand');
+    const member = { id: '11111111-2222-4333-8444-555555555555', full_name: 'Mohammed Vali', points: 3, pass_serial: m.newSerial(), pass_auth_token: 'a'.repeat(24), created_at: '2026-11-30T00:00:00Z' };
+    const json = p.buildPassJson(member, p.settings({ BRAND: 'bistro804', APPLE_TEAM_ID: 'T', PASS_TYPE_ID: 'pass.x', PUBLIC_BASE_URL: 'https://x.test' }));
+    console.log(JSON.stringify({ qr: m.qrMessage(member), orto: m.memberIdFromQr('ORTO:' + member.id), serial: member.pass_serial, phone: m.normalizePhone('07700 900123'),
+      org: json.organizationName, bg: json.backgroundColor, fields: json.storeCard.secondaryFields.map((f) => [f.label, f.value]), header: json.storeCard.headerFields[0].label,
+      table: b.dbPath('/members'), themes: p._internals.THEMES }));
+  `;
+  const out = JSON.parse(execFileSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { ...process.env, BRAND: 'bistro804' } }).toString());
+  assert.equal(out.qr, 'B804:11111111-2222-4333-8444-555555555555');
+  assert.equal(out.orto, null, 'an Orto card is not a Bistro 804 card');
+  assert.match(out.serial, /^B804-[A-Z2-9]{10}$/);
+  assert.equal(out.phone, '+447700900123');
+  assert.equal(out.org, 'Bistro 804');
+  assert.equal(out.bg, 'rgb(1, 65, 28)');
+  assert.equal(out.header, 'POINTS');
+  assert.deepEqual(out.fields, [['بسٹرو ۸۰۴', 'Mohammed Vali'], ['NEXT FREE DRINK', '6 more stamps']]);
+  assert.equal(out.table, '/bistro804_members');
+  assert.deepEqual(out.themes, ['default']);
+});
+
+test('seasons: a cafe lists its own dates, and a season with no artwork yet is skipped', () => {
+  const { resolveTheme } = require('../lib/pass');
+  const seasons = [{ theme: 'eid', from: '2027-03-08', to: '2027-03-12' }, { theme: 'winter', from: '12-20', to: '01-05' }, { theme: 'christmas', from: '12-01', to: '12-31' }];
+  const at = (iso, themes) => resolveTheme('auto', new Date(iso), 'Europe/London', seasons, themes);
+  assert.equal(at('2027-03-10T12:00:00Z', ['default', 'eid']), 'eid');
+  assert.equal(at('2028-03-10T12:00:00Z', ['default', 'eid']), 'default', 'a dated season is that year only');
+  assert.equal(at('2027-01-03T12:00:00Z', ['default', 'winter']), 'winter', 'a range may run over the new year');
+  assert.equal(at('2026-12-25T12:00:00Z', ['default', 'christmas']), 'christmas');
+  assert.equal(at('2026-12-25T12:00:00Z', ['default']), 'default', 'no pictures yet: the usual card');
+  assert.equal(resolveTheme('eid', new Date(), 'Europe/London', seasons, ['default', 'eid']), 'eid');
+});
+
+test('the Bistro 804 pages name no other cafe', async () => {
+  const { applyBrand } = await import('../scripts/build-brand.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'));
+  const repo = path.join(__dirname, '..');
+  fs.cpSync(path.join(repo, 'public'), path.join(root, 'public'), { recursive: true });
+  fs.cpSync(path.join(repo, 'brands'), path.join(root, 'brands'), { recursive: true });
+  applyBrand('bistro804', { root, log: () => {} });
+  const join = fs.readFileSync(path.join(root, 'public', 'join', 'index.html'), 'utf8');
+  assert.doesNotMatch(join, /bottega|orto/i);
+  assert.match(join, /Join Bistro 804 loyalty/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8'), /bottega/i);
+  fs.rmSync(root, { recursive: true, force: true });
+});

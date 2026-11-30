@@ -70,6 +70,17 @@
       "permanent": false
     },
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "bistro804-loyalty.vercel.app"
+        }
+      ],
+      "destination": "/join/",
+      "permanent": false
+    },
+    {
       "source": "/upgrade",
       "destination": "/join/#upgrade",
       "permanent": false

@@ -1,0 +1,26 @@
+{
+  "name": "Bistro 804",
+  "qrPrefix": "B804:",
+  "serialPrefix": "B804-",
+  "timezone": "Europe/London",
+  "phoneCountry": "44",
+  "countryCode": "GB",
+  "website": "",
+  "passFileName": "bistro-804",
+  "passDescription": "Bistro 804 loyalty card",
+  "passBackgroundColor": "rgb(1, 65, 28)",
+  "passForegroundColor": "rgb(240, 226, 200)",
+  "passLabelColor": "rgb(214, 196, 160)",
+  "passNameLabel": "بسٹرو ۸۰۴",
+  "walletClassSuffix": "bistro804-loyalty",
+  "walletBackgroundHex": "#01411C",
+  "dbPrefix": "bistro804_",
+  "passkit": false,
+  "seasons": [
+    {
+      "theme": "christmas",
+      "from": "12-01",
+      "to": "12-31"
+    }
+  ]
+}
