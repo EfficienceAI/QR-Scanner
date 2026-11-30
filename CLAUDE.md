@@ -124,6 +124,14 @@ picks one from `"seasons"` in its brand.json: `{ "theme", "from", "to" }` with
 built artwork is skipped. After a change: rebuild the art, deploy, then
 `POST /api/admin/refresh` so every phone re-downloads its card.
 
+**Each cafe has its own database** (since 30 Nov 2026): Supabase projects
+"Orto Loyalty" (`ugurartjocypaccjdsod`, Mumbai) and "Bistro 804 Loyalty"
+(`qixuwxpuamydqqhtteut`, London). Migrations 008 and 009 are applied THERE, not
+to La Bottega's project, and the tables keep their `orto_` / `bistro804_`
+prefix and key-checked access, so the code is the same as when they shared.
+Each site's functions run beside its database (`serverlessFunctionRegion`:
+Orto `bom1`, Bistro 804 `lhr1`); deploy with `--regions bom1` / `--regions lhr1`.
+
 Orto has no PassKit history (`"passkit": false`), so a QR that is not `ORTO:`
 is answered "not an Orto card" and never reaches the PassKit path.
 
