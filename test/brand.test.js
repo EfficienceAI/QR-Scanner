@@ -91,7 +91,7 @@ test('BRAND=bistro804 in a fresh process: its card, its Urdu name label, UK numb
   assert.match(out.serial, /^B804-[A-Z2-9]{10}$/);
   assert.equal(out.phone, '+447700900123');
   assert.equal(out.org, 'Bistro 804');
-  assert.equal(out.bg, 'rgb(1, 65, 28)');
+  assert.equal(out.bg, 'rgb(22, 42, 31)'); // the owner, 1 Dec 2026: "a darker green ... same as logo and on the whole thing"
   assert.equal(out.header, 'POINTS');
   // the owner's ask, 30 Nov 2026: no stamps-left line on the front, the name in the middle under the logo banner
   assert.deepEqual(out.fields, [['بسٹرو ۸۰۴', 'Mohammed Vali', 'PKTextAlignmentCenter']]);

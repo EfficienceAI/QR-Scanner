@@ -2,7 +2,7 @@
   "public/join/index.html": [
     [
       "<meta name=\"theme-color\" content=\"#000000\">",
-      "<meta name=\"theme-color\" content=\"#01411C\">"
+      "<meta name=\"theme-color\" content=\"#162A1F\">"
     ],
     [
       "<title>Join La Bottega Milanese loyalty</title>",
@@ -10,7 +10,7 @@
     ],
     [
       "--bg: #000; --card: #1c1c1e; --fill: rgba(120, 120, 128, 0.18); --fill-strong: rgba(120, 120, 128, 0.32);",
-      "--bg: #01411C; --card: #0B4F28; --fill: rgba(233, 213, 181, 0.10); --fill-strong: rgba(233, 213, 181, 0.20);"
+      "--bg: #162A1F; --card: #1E3629; --fill: rgba(233, 213, 181, 0.10); --fill-strong: rgba(233, 213, 181, 0.20);"
     ],
     [
       "--sep: rgba(84, 84, 88, 0.55); --text: #f5f5f7; --text-2: rgba(235, 235, 245, 0.62); --text-3: rgba(235, 235, 245, 0.4);",
@@ -18,7 +18,7 @@
     ],
     [
       "--accent: #0a84ff; --accent-ink: #fff; --green: #30d158; --red: #ff453a;",
-      "--accent: #E9D5B5; --accent-ink: #01411C; --green: #8FE0A4; --red: #FF9A8F;"
+      "--accent: #E9D5B5; --accent-ink: #162A1F; --green: #8FE0A4; --red: #FF9A8F;"
     ],
     [
       ".brand img { width: 150px; height: auto; }",
