@@ -227,3 +227,17 @@ unavailable.
 
 Run migrations in order against the Supabase project before deploying a
 change that depends on them.
+
+## The season nudge (api/cron/season.js)
+
+`PASS_THEME=auto` changes the artwork by date on the server, but a card
+already in a Wallet re-downloads only when told to. Vercel Cron calls
+`/api/cron/season` every quarter of an hour from 00:10 to 05:55 UTC. On an
+ordinary day it answers at once without reading the database. On the first
+day of a different theme it refreshes the card holders whose pass has not
+changed since the shop's midnight, as many as fit in 40 seconds a run; "not
+changed since midnight" is the cursor, so a short or repeated run is harmless.
+
+It needs `CRON_SECRET` in the Vercel project (Vercel sends it as the bearer
+token); without it every call is refused. `?force=1` with `x-admin-secret` is
+the hand-run. A new season added to `resolveTheme` needs nothing here.
