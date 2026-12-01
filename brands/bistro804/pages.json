@@ -35,6 +35,10 @@
     [
       "<p class=\"fine\">By joining you agree to our <a href=\"https://www.labottegamilanese.co.uk/policies/terms-of-service\" id=\"termsLink\" target=\"_blank\" rel=\"noopener\">terms</a> and <a href=\"https://www.labottegamilanese.co.uk/policies/privacy-policy\" id=\"privacyLink\" target=\"_blank\" rel=\"noopener\">privacy policy</a>.</p>",
       "<p class=\"fine\">We use your details to run your loyalty card.</p>"
+    ],
+    [
+      "Nine stamps, and the next one's on us.",
+      "Ten stamps, and the next one's on us."
     ]
   ],
   "public/index.html": [

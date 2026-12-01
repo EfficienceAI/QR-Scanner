@@ -44,7 +44,7 @@ const readableBalance = members.readAmount;
 
 function settings() {
   return {
-    redeemCost: positiveInt(process.env.LOYALTY_REDEEM_COST, 9),
+    redeemCost: positiveInt(process.env.LOYALTY_REDEEM_COST, positiveInt(require('../lib/brand').brand().redeemCost, 9)),
     maxPointsPerScan: positiveInt(process.env.LOYALTY_MAX_POINTS_PER_SCAN, 99),
     idMode: (process.env.PASSKIT_ID_MODE || 'id').toLowerCase(),
   };

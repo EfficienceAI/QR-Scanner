@@ -33,7 +33,10 @@ BASE = os.path.join(ROOT, 'brands', BRAND) if BRAND else ROOT
 ART = os.path.join(BASE, 'pass-art')
 OUT = os.path.join(BASE, 'pass-template')
 WEB = os.path.join(BASE, 'public', 'join')
-STAMPS = 9
+import json
+BRAND_CFG = json.load(open(os.path.join(BASE, 'brand.json'), encoding='utf-8')) if BRAND else {}
+STAMPS = int(BRAND_CFG.get('redeemCost') or 9)          # stamps for a free drink: one strip image per balance, 0..STAMPS
+STAMP_LAYOUT = BRAND_CFG.get('passStampLayout') or ''   # 'sides': either side of a logo in the middle of the banner
 # A brand's themes are whatever strips it has: strip-default.png, strip-christmas.png,
 # strip-eid.png ... each becomes pass-template/<theme>/. A logo-<theme>.png beside
 # one is that season's logo.
@@ -64,17 +67,32 @@ def stamp_row(strip, filled, scale, bean):
     are ringed in gold, because a free drink is ready."""
     w, h = strip.size
     out = strip.copy()
-    if filled <= 0:
+    sides = STAMP_LAYOUT == 'sides'
+    if filled <= 0 and not sides:
         return out  # no points yet: just the photo; the grid appears with the first point
-    diameter = int(h * 0.27)
     ring = max(1, round(1.6 * scale))
-    margin_x = int(w * 0.07)
-    pitch = (w - 2 * margin_x - diameter) / 4          # five across
-    rows = [
-        [(margin_x + diameter / 2 + i * pitch, h * 0.30) for i in range(5)],
-        [(margin_x + diameter / 2 + (i + 0.5) * pitch, h * 0.72) for i in range(4)],
-    ]
-    centres = rows[0] + rows[1]
+    if sides:
+        # A logo fills the middle of the banner (a disc as tall as the strip),
+        # so the stamps stand in the two bands beside it, half each, set out
+        # like the five on a dice. The empty places always show: with nothing
+        # across the middle there is no photo to keep clear.
+        diameter = int(h * 0.25)
+        band = (w - h * 0.91) / 2                       # each side band, clear of the logo's ring
+        per = (STAMPS + 1) // 2
+        def dice(x0):
+            pts = [(x0 + band * 0.23, h * 0.21), (x0 + band * 0.77, h * 0.21), (x0 + band * 0.5, h * 0.5),
+                   (x0 + band * 0.23, h * 0.79), (x0 + band * 0.77, h * 0.79)]
+            return pts[:per]
+        centres = (dice(0) + dice(w - band))[:STAMPS]
+    else:
+        diameter = int(h * 0.27)
+        margin_x = int(w * 0.07)
+        pitch = (w - 2 * margin_x - diameter) / 4          # five across
+        rows = [
+            [(margin_x + diameter / 2 + i * pitch, h * 0.30) for i in range(5)],
+            [(margin_x + diameter / 2 + (i + 0.5) * pitch, h * 0.72) for i in range(4)],
+        ]
+        centres = rows[0] + rows[1]
     full = filled >= STAMPS
     gold = (212, 175, 55)
     layer = Image.new('RGBA', (w, h), (0, 0, 0, 0))
@@ -88,7 +106,7 @@ def stamp_row(strip, filled, scale, bean):
         elif i < filled:
             dd.ellipse(box, fill=(245, 236, 222, 232), outline=(245, 236, 222, 255), width=ring)
         else:
-            dd.ellipse(box, fill=(255, 255, 255, 8), outline=(255, 255, 255, 46), width=ring)
+            dd.ellipse(box, fill=(255, 255, 255, 8), outline=((240, 226, 200, 120) if sides else (255, 255, 255, 46)), width=ring)
     out = Image.alpha_composite(out, layer)
     bean_img = bean.resize((int(diameter * 0.62), int(diameter * 0.62)), Image.LANCZOS)
     for i, (cx, cy) in enumerate(centres[:filled]):

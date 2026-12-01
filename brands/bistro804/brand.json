@@ -12,7 +12,7 @@
   "passForegroundColor": "rgb(240, 226, 200)",
   "passLabelColor": "rgb(214, 196, 160)",
   "passNameLabel": "بسٹرو ۸۰۴",
-  "passStampStyle": "text",
+  "passStampStyle": "strip",
   "passShowReward": false,
   "walletClassSuffix": "bistro804-loyalty",
   "walletBackgroundHex": "#162A1F",
@@ -24,5 +24,7 @@
       "from": "12-01",
       "to": "12-31"
     }
-  ]
+  ],
+  "passStampLayout": "sides",
+  "redeemCost": 10
 }
