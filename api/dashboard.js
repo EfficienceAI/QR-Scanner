@@ -34,7 +34,11 @@
  *    Taking the PassKit path for these would let PassKit's balance, which is
  *    only a copy for them, overwrite ours.
  *
- * If PassKit no longer knows a customer (404) the change is made on our row.
+ * A card taken out of PassKit (passkit_retired_at) is on the second path
+ * whatever is on the phone: PassKit holds nothing for it, or a stale figure.
+ * If PassKit no longer knows a customer we hold (404), the scanner itself
+ * answers from our row (retiredMember in api/loyalty.js), so there is no
+ * second attempt here.
  */
 
 const crypto = require('crypto');
@@ -143,10 +147,8 @@ function createHandler(deps = {}) {
 
     const request = { action: delta > 0 ? 'add_points' : 'remove_points', points: Math.abs(delta), request_id: `dash-${crypto.randomUUID()}` };
     const ours = members.qrMessage(member);
-    const viaPassKit = Boolean(member.passkit_member_id && env.PASSKIT_API_KEY && env.PASSKIT_API_SECRET) && !(await hasOurCard(member));
-    let out = await callScanner(scanner, { ...request, qr_data: viaPassKit ? member.passkit_member_id : ours });
-    // PassKit no longer has this customer's old card: their balance is ours.
-    if (viaPassKit && out.status === 404) out = await callScanner(scanner, { ...request, qr_data: ours });
+    const viaPassKit = Boolean(member.passkit_member_id && !member.passkit_retired_at && env.PASSKIT_API_KEY && env.PASSKIT_API_SECRET) && !(await hasOurCard(member));
+    const out = await callScanner(scanner, { ...request, qr_data: viaPassKit ? member.passkit_member_id : ours });
     await settledOrTimeout(out.settled);
 
     const ok = out.status === 200 && out.payload && out.payload.ok;

@@ -155,16 +155,15 @@ test('the reply waits for the work the scanner does after its own reply, but not
   assert.equal((await call(h4, { method: 'POST', cookie: await signedIn(h4), body: { action: 'adjust', id: uuid(1), delta: 1 } })).status, 200);
 });
 
-test('a customer PassKit no longer knows is changed on our own records instead', async () => {
+test('a card taken out of PassKit is changed on our own records, and PassKit is never asked', async () => {
+  // The PassKit path ends in the mirror, an absolute set from PassKit's answer;
+  // for a retired card that answer is nothing, or a figure our stamps have passed.
   const sent = [];
-  const scanner = async (req, res) => {
-    sent.push(req.body.qr_data);
-    if (req.body.qr_data === 'PK2') { res.statusCode = 404; return res.end(JSON.stringify({ ok: false, error: 'member_not_found' })); }
-    res.statusCode = 200; return res.end(JSON.stringify({ ok: true, points: 4 }));
-  };
-  const h = handlerWith({ env: { ...ENV, PASSKIT_API_KEY: 'k', PASSKIT_API_SECRET: 's' }, scanner });
+  const scanner = async (req, res) => { sent.push(req.body.qr_data); res.statusCode = 200; res.end(JSON.stringify({ ok: true, points: 4 })); };
+  const retired = { ...MEMBERS[1], passkit_retired_at: '2026-12-01T00:00:00Z' };
+  const h = handlerWith({ env: { ...ENV, PASSKIT_API_KEY: 'k', PASSKIT_API_SECRET: 's' }, scanner, getById: async () => retired });
   const r = await call(h, { method: 'POST', cookie: await signedIn(h), body: { action: 'adjust', id: uuid(2), delta: 1 } });
-  assert.deepEqual([r.status, r.body.points, sent], [200, 4, ['PK2', `LBM:${uuid(2)}`]]);
+  assert.deepEqual([r.status, r.body.points, sent], [200, 4, [`LBM:${uuid(2)}`]]);
 });
 
 test('a refused change says why in plain words, and never repeats a supplier error', async () => {
