@@ -134,16 +134,59 @@ test('a card deleted in PassKit is served from our records, balance and all', as
   assert.deepEqual(calls, ['GET /members/member/id/:id']);
 });
 
-test('a card marked as retired is stamped in our records whatever PassKit answers, and PassKit is not written to again', async () => {
+test('a card marked as retired is stamped in our records, and PassKit is never written to', async () => {
   const w = stubWorld(); w.member.points = 4; w.member.passkit_retired_at = '2026-12-01T00:00:00Z'; delete w.passkit[PK];
   const calls = passkitAnswers(w, (p) => (p.endsWith('/earn') || p.endsWith('/burn') ? 400 : null)); // not a 404: undocumented for a deleted member
   const add = await invoke({ action: 'add_points', qr_data: PK, points: 5, request_id: 'r2' });
   assert.deepEqual(add.body, { ok: true, action: 'add_points', added: 5, points: 9 });
   assert.equal(w.member.points, 9);
-  assert.deepEqual(calls, ['PUT /members/member/points/earn'], 'the one attempt that failed; no write-back to a record that is gone');
   const redeem = await invoke({ action: 'redeem_points', qr_data: PK, request_id: 'r3' });
   assert.equal(redeem.statusCode, 200); assert.equal(w.member.points, 0);
+  assert.ok(calls.every((c) => c.startsWith('GET ')), `reads at most, never an earn or a burn: ${JSON.stringify(calls)}`);
   assert.deepEqual(w.ledger.map((r) => [r.action, r.member_id]), [['add', UUID], ['redeem', UUID]]);
+});
+
+test('a retired card PassKit still answers for keeps our balance: PassKit is not asked to stamp it', async () => {
+  // H1. A soft delete, a delete that did not happen or a restored record
+  // answers 200. Asked first, PassKit took the stamp and its stale 5 was
+  // written over our 12: the customer went from 12 to 6.
+  const w = stubWorld(); w.member.points = 12; w.member.passkit_retired_at = '2026-12-01T00:00:00Z'; w.passkit[PK].points = 5;
+  const calls = passkitAnswers(w, () => null);
+  const look = await invoke({ action: 'lookup_customer', qr_data: PK, request_id: 's1' });
+  assert.deepEqual([look.statusCode, look.body.points, look.body.member.native], [200, 12, true]);
+  const add = await invoke({ action: 'add_points', qr_data: PK, points: 1, request_id: 's2' });
+  assert.deepEqual(add.body, { ok: true, action: 'add_points', added: 1, points: 13 });
+  const take = await invoke({ action: 'remove_points', qr_data: PK, points: 2, request_id: 's3' });
+  assert.deepEqual([take.statusCode, take.body.points], [200, 11]);
+  assert.deepEqual([w.member.points, w.passkit[PK].points], [11, 5]);
+  assert.ok(!calls.some((c) => c.includes('/points/')), `no earn or burn reached PassKit: ${JSON.stringify(calls)}`);
+});
+
+test('the retired check failing does not stop a PassKit scan', async () => {
+  const w = stubWorld();
+  const inner = global.fetch;
+  global.fetch = async (rawUrl, init = {}) => {
+    const u = new URL(String(rawUrl));
+    if (u.pathname === '/rest/v1/members' && u.searchParams.has('passkit_member_id')) return { ok: false, status: 500, text: async () => '{"message":"down"}' };
+    return inner(rawUrl, init);
+  };
+  const add = await invoke({ action: 'add_points', qr_data: PK, points: 1, request_id: 's4' });
+  assert.deepEqual(add.body, { ok: true, action: 'add_points', added: 1, points: 6 }, 'PassKit answers, as it did before the check existed');
+});
+
+test('a slow members database holds a PassKit scan up by the check\'s deadline and no more', async () => {
+  const w = stubWorld();
+  const inner = global.fetch;
+  global.fetch = async (rawUrl, init = {}) => {
+    const u = new URL(String(rawUrl));
+    if (u.pathname === '/rest/v1/members' && u.searchParams.has('passkit_member_id') && (init.method || 'GET') === 'GET') await new Promise((r) => setTimeout(r, 1500));
+    return inner(rawUrl, init);
+  };
+  const t0 = Date.now();
+  const look = await invoke({ action: 'lookup_customer', qr_data: PK, request_id: 's5' });
+  const ms = Date.now() - t0;
+  assert.deepEqual([look.statusCode, look.body.points], [200, 5], 'answered by PassKit');
+  assert.ok(ms < 1300, `waited ${ms} ms, the deadline is 800`);
 });
 
 test('PassKit being unwell is not a reason to stamp our copy of a card PassKit still holds', async () => {

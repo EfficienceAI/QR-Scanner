@@ -298,14 +298,43 @@ function respondThenRecord(res, payload, event, log, alsoAfter) {
   return recorded;
 }
 
+// How long a PassKit scan waits for the retired check below, and no longer.
+const RETIRED_CHECK_MS = 800;
+
+/**
+ * Our row for a PassKit card we have taken out of PassKit, asked BEFORE
+ * PassKit is. A retired card's balance is ours alone, and PassKit cannot be
+ * relied on to refuse it: a soft delete, a delete that did not happen or a
+ * restored record answers 200, takes the stamp ours never sees, and hands
+ * back a figure our stamps have long passed. So the mark decides, not
+ * PassKit's answer.
+ *
+ * Never rejects. null on any doubt (no database, not ours, not retired, an
+ * error, slower than RETIRED_CHECK_MS) and the scan goes to PassKit as before:
+ * retiredMember still answers a PassKit failure from our row, and
+ * mirrorLegacy never writes PassKit's figure over a retired one.
+ */
+function retiredFirst(ref, log) {
+  if (!ref || !ref.id || !defaultDb.enabled()) return Promise.resolve(null);
+  let timer;
+  const read = members.findByPasskitId(ref.id).then(
+    (m) => (m && m.passkit_retired_at ? m : null),
+    (e) => { log({ warn: 'retired_check_failed', message: e.message }); return null; }
+  );
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => { log({ warn: 'retired_check_slow', ms: RETIRED_CHECK_MS }); resolve(null); }, RETIRED_CHECK_MS);
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
 /**
  * The member behind a PassKit card that PassKit could not serve, when the
  * scan may be answered from our own records instead:
  *  - PassKit says there is no such member (404) and we hold one under that
  *    PassKit id, or
  *  - we marked the card as taken out of PassKit (passkit_retired_at), whatever
- *    PassKit answered -- its status for a deleted member is not documented for
- *    every route, and a retired card must never depend on it.
+ *    PassKit answered. retiredFirst normally serves such a card before
+ *    PassKit is asked; this is the net for when that check could not answer.
  * Any other PassKit failure for a card PassKit still holds is NOT answered
  * from our records: PassKit is that card's balance of record, and stamping
  * our copy while PassKit is merely unwell would split the two.
@@ -355,12 +384,30 @@ module.exports = async function handler(req, res) {
     return send(res, 400, { ok: false, error: 'missing_qr_data', message: 'Scan a customer QR code first.' });
   }
 
+  // Is this a card we have taken out of PassKit? Asked alongside PassKit's
+  // reads, and before its writes (an earn or burn cannot be taken back).
+  const known = ['lookup_customer', 'add_points', 'remove_points', 'redeem_points'].includes(action);
+  const retiredCheck = known ? retiredFirst(ref, log) : Promise.resolve(null);
+  const ours = (member) => {
+    log({ passkit_retired: true, marked: true, askedPassKit: false });
+    return nativeScan.handle(member.id, { action, body, cfg, res, requestId, log });
+  };
+  // A PassKit read started before the answer is in; dropped for a retired card.
+  const readAlongside = () => {
+    const p = passkit.getMember(ref);
+    p.catch(() => {}); // awaited below, or not at all: never an unhandled rejection
+    return p;
+  };
+
   try {
     if (action === 'lookup_customer') {
       // Once we know the programme id (env, or remembered from an earlier
       // scan) the member record and the event log are fetched side by side.
       const eventsEarly = ref.id && cachedProgramId ? fetchEvents(ref.id, cachedProgramId, log) : null;
-      const raw = await passkit.getMember(ref);
+      const rawRead = readAlongside();
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
+      const raw = await rawRead;
       const member = summarizeMember(raw);
       if (raw.programId) cachedProgramId = raw.programId;
       const fetched = eventsEarly ? await eventsEarly : member.id ? await fetchEvents(member.id, raw.programId || cachedProgramId, log) : { events: null };
@@ -399,6 +446,8 @@ module.exports = async function handler(req, res) {
           message: `points must be a whole number between 1 and ${cfg.maxPointsPerScan}.`,
         });
       }
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
       const result = await passkit.earnPoints(ref, points, eventDetails(action, points));
       const balance = num(result.points);
       log({ added: points, points: balance });
@@ -421,7 +470,10 @@ module.exports = async function handler(req, res) {
           message: `points must be a whole number between 1 and ${cfg.maxPointsPerScan}.`,
         });
       }
-      const before = summarizeMember(await passkit.getMember(ref));
+      const beforeRead = readAlongside();
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
+      const before = summarizeMember(await beforeRead);
       if (before.points < points) {
         log({ denied: 'insufficient_points', balance: before.points, remove: points });
         return send(res, 409, {
@@ -447,7 +499,10 @@ module.exports = async function handler(req, res) {
       // The server decides the redemption cost; the client value is only logged.
       const cost = cfg.redeemCost;
       const requested = positiveInt(body.points_to_remove, null);
-      const before = summarizeMember(await passkit.getMember(ref));
+      const beforeRead = readAlongside();
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
+      const before = summarizeMember(await beforeRead);
       if (before.points < cost) {
         log({ denied: 'insufficient_points', balance: before.points, cost, requested });
         return send(res, 409, {

@@ -129,7 +129,10 @@ Three systems hold data:
   both directions: a PassKit scan of someone we imported updates their native
   row (`mirrorLegacy`), and a native scan of someone linked to a PassKit
   record sends the same earn or burn on to PassKit (`writeBack`). Neither
-  mirror may fail a scan, and neither may invent a balance.
+  mirror may fail a scan, and neither may invent a balance. Neither touches a
+  row taken out of PassKit (`passkit_retired_at`): ours is the only balance
+  it has, and runs ahead of anything PassKit still holds, so PassKit's figure
+  written over it took the customer back to a number they had passed.
 - **A balance that cannot be read must never be written.** This is the "null,
   not 0" rule in the one place it can destroy something. `members.syncPoints`
   and `/api/admin/import` write points as an *absolute* value rather than a
@@ -222,7 +225,9 @@ The scanner page only links to it.
   `gwallet_object_id`) means PassKit, then the mirror; everyone else means our
   row, then the write-back. Do not send an upgraded customer down the PassKit
   path: `mirrorLegacy` is an absolute set, and PassKit's balance is only a
-  copy for them. A 404 from PassKit falls back to our row.
+  copy for them. A card taken out of PassKit takes our row as well, whatever
+  is on the phone. A PassKit 404 for anyone else is answered from our row by
+  the scanner itself (`retiredMember`); the dashboard does not try twice.
 - **A change counts as a stamp.** It is an `add` in the ledger, so it is in
   "Stamps given" and it moves the customer's last-visit date, exactly as a
   stamp at the till does.
@@ -296,10 +301,15 @@ PassKit went on taking stamps. A member still there stops the batch
 (`still_in_passkit`) unmarked.
 
 A deleted card may still be in the customer's Wallet with the PassKit id as its
-QR. `retiredMember` in `api/loyalty.js` serves such a scan from `members`:
-on a PassKit 404 for an id we hold, or on any PassKit failure for a row with
-`passkit_retired_at` (migration 010). A PassKit failure for a card PassKit
-still holds is NOT served from our copy.
+QR. A row marked `passkit_retired_at` (migration 010) is served from
+`members` before PassKit is asked: `retiredFirst` in `api/loyalty.js` runs
+alongside PassKit's reads and ahead of its writes, held to 800 ms. PassKit
+cannot be relied on to refuse a member it has deleted (a soft delete, a delete
+that did not happen, a restored record), and asked first it took the stamp and
+answered with a figure ours had passed. If that check cannot answer in time,
+`retiredMember` is the net: it serves the scan on a PassKit 404 for an id we
+hold, or on any PassKit failure for a marked row. A PassKit failure for a card
+PassKit still holds is NOT served from our copy.
 
 Not yet proven against PassKit itself: the delete route in `lib/passkit.js`
 (`deleteMember`), and what PassKit does to the card on the phone. Run one
