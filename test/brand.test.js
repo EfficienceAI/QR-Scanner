@@ -76,7 +76,7 @@ test('the page branding step leaves no trace of the other cafe, and fails on a m
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('BRAND=bistro804 in a fresh process: its card, its Urdu name label, UK numbers, its tables', () => {
+test('BRAND=bistro804 in a fresh process: its card, first and last name, UK numbers, its tables', () => {
   const script = `
     const m = require('./lib/members'); const p = require('./lib/pass'); const b = require('./lib/brand');
     const member = { id: '11111111-2222-4333-8444-555555555555', full_name: 'Mohammed Vali', points: 3, pass_serial: m.newSerial(), pass_auth_token: 'a'.repeat(24), created_at: '2026-11-30T00:00:00Z' };
@@ -93,8 +93,8 @@ test('BRAND=bistro804 in a fresh process: its card, its Urdu name label, UK numb
   assert.equal(out.org, 'Bistro 804');
   assert.equal(out.bg, 'rgb(22, 42, 31)'); // the owner, 1 Dec 2026: "a darker green ... same as logo and on the whole thing"
   assert.equal(out.header, 'POINTS');
-  // the owner's ask, 30 Nov 2026: no stamps-left line on the front, the name in the middle under the logo banner
-  assert.deepEqual(out.fields, [['بسٹرو ۸۰۴', 'Mohammed Vali', 'PKTextAlignmentCenter']]);
+  // the owner, 2 Dec 2026: the Urdu line out, the name laid out as La Bottega's (first name left, last name right); still no stamps-left line on the front
+  assert.deepEqual(out.fields, [['FIRST NAME', 'Mohammed', undefined], ['LAST NAME', 'Vali', 'PKTextAlignmentRight']]);
   // 1 Dec 2026: the stamps are drawn on the banner beside the logo (not a row of circles under the name), and ten make a free drink
   assert.equal(out.aux, 0);
   assert.equal(out.cost, 10);
