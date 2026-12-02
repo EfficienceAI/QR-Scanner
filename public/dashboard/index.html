@@ -322,7 +322,7 @@
         <div class="stepper">
           <button class="iconbtn" type="button" id="stepDown" aria-label="One fewer"><svg class="i"><use href="#i-minus"/></svg></button>
           <label class="sr" for="amount">How many points</label>
-          <input id="amount" type="number" min="1" max="99" step="1" value="1" inputmode="numeric">
+          <input id="amount" type="number" min="1" step="1" value="1" inputmode="numeric">
           <button class="iconbtn" type="button" id="stepUp" aria-label="One more"><svg class="i"><use href="#i-plus"/></svg></button>
         </div>
         <div class="go">
@@ -345,7 +345,7 @@
 (function () {
   'use strict';
   var API = '/api/dashboard';
-  var state = { tz: 'Europe/London', range: '30d', cost: 9, cust: { q: '', filter: 'all', sort: 'name', dir: '', page: 1 }, hist: { type: 'all', page: 1, shown: 0 }, open: null, overview: null };
+  var state = { tz: 'Europe/London', range: '30d', cost: 9, cust: { q: '', filter: 'all', sort: 'name', dir: '', page: 1 }, hist: { type: 'all', page: 1, shown: 0 }, open: null, overview: null, maxDelta: 0 };
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- small helpers
@@ -475,7 +475,7 @@
   function loadOverview(fresh) {
     $('ovNote').textContent = 'Loading…';
     api('GET', '?view=overview&range=' + state.range + (fresh ? '&fresh=1' : '')).then(function (o) {
-      state.overview = o; state.cost = o.redeemCost || 9; if (o.tz) state.tz = o.tz;
+      state.overview = o; state.cost = o.redeemCost || 9; setMax(o.maxDelta); if (o.tz) state.tz = o.tz;
       $('shopName').textContent = o.name || $('shopName').textContent;
       $('kSign').textContent = n0(o.totals.signups); delta($('kSignSub'), o.totals.signups, o.previous.signups);
       if (o.eventsUnavailable) {
@@ -611,7 +611,7 @@
     loaded.customers = true;
     var c = state.cust;
     api('GET', '?view=customers&q=' + encodeURIComponent(c.q) + '&filter=' + c.filter + '&sort=' + c.sort + '&dir=' + c.dir + '&page=' + c.page).then(function (j) {
-      state.cost = j.redeemCost || state.cost;
+      state.cost = j.redeemCost || state.cost; setMax(j.maxDelta);
       var body = $('custBody'); clear(body);
       j.rows.forEach(function (r) {
         var pts = el('td', { 'class': 'r num' }, [el('span', { 'class': 'pill' + (r.points >= state.cost ? ' go' : ''), text: n0(r.points) })]);
@@ -686,7 +686,7 @@
     if (!panel.open) panel.showModal();
     api('GET', '?view=customer&id=' + encodeURIComponent(id)).then(function (j) {
       if (!state.open || state.open.id !== id) return;
-      state.open = j.customer; state.cost = j.redeemCost || state.cost;
+      state.open = j.customer; state.cost = j.redeemCost || state.cost; setMax(j.maxDelta);
       renderCustomer(j.customer, j.history);
     }).catch(function (e) { if (e.message !== 'signed_out') $('pName').textContent = e.message; });
   }
@@ -710,13 +710,15 @@
     $('pPointsLab').textContent = (p === 1 ? 'point' : 'points') + (p >= state.cost ? ' · free drink ready' : '');
     $('takeBtn').disabled = p <= 0;
   }
-  function amount() { var n = parseInt($('amount').value, 10); return n >= 1 && n <= 99 ? n : 0; }
+  function amount() { var n = parseInt($('amount').value, 10); return n >= 1 && n <= state.maxDelta ? n : 0; }
+  // The scanner's per-change limit (LOYALTY_MAX_POINTS_PER_SCAN), as the server sends it: never a number of the page's own.
+  function setMax(n) { if (n > 0) { state.maxDelta = n; $('amount').max = String(n); } }
   $('stepDown').addEventListener('click', function () { $('amount').value = Math.max(1, (amount() || 1) - 1); $('confirm').hidden = true; });
-  $('stepUp').addEventListener('click', function () { $('amount').value = Math.min(99, (amount() || 0) + 1); $('confirm').hidden = true; });
+  $('stepUp').addEventListener('click', function () { $('amount').value = Math.min(state.maxDelta, (amount() || 0) + 1); $('confirm').hidden = true; });
   function ask(sign) {
     var n = amount(), c = state.open, msg = $('adjustMsg'); msg.textContent = ''; msg.className = 'done';
     if (!c || !c.name) return;
-    if (!n) { msg.className = 'done err'; msg.textContent = 'Enter a number between 1 and 99.'; return; }
+    if (!n) { msg.className = 'done err'; msg.textContent = 'Enter a number between 1 and ' + state.maxDelta + '.'; return; }
     if (sign < 0 && n > c.points) { msg.className = 'done err'; msg.textContent = c.name + ' only has ' + plural(c.points, 'point', 'points') + '.'; return; }
     pending = sign * n;
     $('confirm').className = 'confirm' + (sign < 0 ? ' take' : '');

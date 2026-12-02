@@ -43,11 +43,12 @@ function num(value) {
  */
 const readableBalance = members.readAmount;
 
-function settings() {
+/** The scanner's settings. api/dashboard.js reads them too, so a points change there has the till's limit. */
+function settings(env = process.env) {
   return {
-    redeemCost: positiveInt(process.env.LOYALTY_REDEEM_COST, 9),
-    maxPointsPerScan: positiveInt(process.env.LOYALTY_MAX_POINTS_PER_SCAN, 99),
-    idMode: (process.env.PASSKIT_ID_MODE || 'id').toLowerCase(),
+    redeemCost: positiveInt(env.LOYALTY_REDEEM_COST, 9),
+    maxPointsPerScan: positiveInt(env.LOYALTY_MAX_POINTS_PER_SCAN, 99),
+    idMode: (env.PASSKIT_ID_MODE || 'id').toLowerCase(),
   };
 }
 
@@ -503,4 +504,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
+module.exports.settings = settings;
 module.exports._internals = { memberRefFromQr, summarizeMember, summarizeHistory, humanizeTier, positiveInt, requestKey, readableBalance };

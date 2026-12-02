@@ -278,6 +278,25 @@ test('a refused change says why in plain words, and never repeats a supplier err
   assert.equal((await call(h, { method: 'POST', cookie, body: { action: 'adjust', id: uuid(99), delta: 1 } })).status, 404);
 });
 
+test('the limit on one change is the scanner\'s own setting, and the page is told it', async () => {
+  // A copy of 99 here offered a cafe that had lowered LOYALTY_MAX_POINTS_PER_SCAN
+  // a number the scanner would then refuse.
+  const sent = [];
+  const scanner = async (req, res) => { sent.push(req.body.points); res.statusCode = 200; res.end(JSON.stringify({ ok: true, points: 9 })); };
+  const h = handlerWith({ env: { ...ENV, LOYALTY_MAX_POINTS_PER_SCAN: '5' }, scanner });
+  const cookie = await signedIn(h);
+  const view = await call(h, { url: `/api/dashboard?view=customer&id=${uuid(1)}`, cookie });
+  assert.equal(view.body.maxDelta, 5);
+  assert.equal((await call(h, { url: '/api/dashboard?view=customers', cookie })).body.maxDelta, 5);
+  const over = await call(h, { method: 'POST', cookie, body: { action: 'adjust', id: uuid(1), delta: 6 } });
+  assert.deepEqual([over.status, over.body.error], [400, 'invalid_points']);
+  assert.match(over.body.message, /between 1 and 5\./);
+  assert.equal((await call(h, { method: 'POST', cookie, body: { action: 'adjust', id: uuid(1), delta: -5 } })).status, 200);
+  assert.deepEqual(sent, [5], 'only the change within the limit reached the scanner');
+  const plain = handlerWith();
+  assert.equal((await call(plain, { url: `/api/dashboard?view=customer&id=${uuid(1)}`, cookie: await signedIn(plain) })).body.maxDelta, 99, 'the scanner\'s default when nothing is set');
+});
+
 test('customers: search, the four lists, sorting, and no secrets in a row', () => {
   const list = (o) => data.listCustomers(MEMBERS, { now, ...o });
   assert.deepEqual(list({}).rows.map((r) => r.name), ['Amira Jones', 'Marco Bianchi', 'Zara Khan']);
@@ -365,6 +384,7 @@ test('the page: text only ever through textContent, SVG icons, no outside script
   assert.ok(!/<script[^>]+src=|<link[^>]+href=["']https?:/.test(html), 'no CDN');
   assert.ok(!/\p{Extended_Pictographic}/u.test(html), 'icons are SVG, never emoji');
   assert.ok(html.includes('noindex'));
+  assert.ok(!/\b99\b/.test(html), 'the per-change limit comes from the server (maxDelta), not a number in the page');
   const scanner = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(scanner.includes('href="/dashboard/"'), 'the scanner links to the dashboard and nothing more');
 });

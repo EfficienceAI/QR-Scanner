@@ -46,8 +46,8 @@ const dauth = require('../lib/dashboard-auth');
 const data = require('../lib/dashboard-data');
 const members = require('../lib/members');
 const { db: defaultDb } = require('../lib/db');
+const { settings: scannerSettings } = require('./loyalty');
 
-const MAX_DELTA = 99;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function send(res, status, payload, headers = {}) {
@@ -76,6 +76,10 @@ function shop(env = process.env) {
     name: env.PASS_ORG_NAME || b.name || 'La Bottega Milanese',
     tz: env.SHOP_TIMEZONE || b.timezone || 'Europe/London',
     redeemCost: positiveInt(env.LOYALTY_REDEEM_COST, positiveInt(b.redeemCost, 9)),
+    // The scanner's own limit (LOYALTY_MAX_POINTS_PER_SCAN), read where the
+    // scanner reads it: a copy here offered 99 to a cafe that had set 20, and
+    // the scanner then refused the change.
+    maxDelta: scannerSettings(env).maxPointsPerScan,
   };
 }
 
@@ -134,13 +138,13 @@ function createHandler(deps = {}) {
   }
   const log = (f) => console.log(JSON.stringify({ src: 'dashboard', ...f }));
 
-  async function adjust(body, res) {
+  async function adjust(body, res, cfg) {
     const id = String(body.id || '');
     // A whole number or nothing: parseInt would read "1.5" as 1 and move a point nobody asked for.
     const delta = typeof body.delta === 'number' || typeof body.delta === 'string' ? Number(body.delta) : NaN;
     if (!UUID.test(id)) return send(res, 400, { ok: false, error: 'invalid', message: 'Choose a customer first.' });
-    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MAX_DELTA) {
-      return send(res, 400, { ok: false, error: 'invalid_points', message: `Points must be a whole number between 1 and ${MAX_DELTA}.` });
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > cfg.maxDelta) {
+      return send(res, 400, { ok: false, error: 'invalid_points', message: `Points must be a whole number between 1 and ${cfg.maxDelta}.` });
     }
     const member = await getById(id);
     if (!member) return send(res, 404, { ok: false, error: 'member_not_found', message: 'That customer is not on the list any more.' });
@@ -197,19 +201,19 @@ function createHandler(deps = {}) {
 
     try {
       if (req.method === 'POST') {
-        if (action === 'adjust') return await adjust(body, res);
+        if (action === 'adjust') return await adjust(body, res, cfg);
         return send(res, 400, { ok: false, error: 'unknown_action' });
       }
 
       if (view === 'overview') {
         const rows = await loadMembers({ force: q.get('fresh') === '1' });
         const o = await data.overview(rows, { range: String(q.get('range') || '30d'), tz: cfg.tz, getSeries: deps.getSeries });
-        return send(res, 200, { ok: true, name: cfg.name, redeemCost: cfg.redeemCost, tz: cfg.tz, standing: data.standing(rows, { redeemCost: cfg.redeemCost }), ...o });
+        return send(res, 200, { ok: true, name: cfg.name, redeemCost: cfg.redeemCost, maxDelta: cfg.maxDelta, tz: cfg.tz, standing: data.standing(rows, { redeemCost: cfg.redeemCost }), ...o });
       }
       if (view === 'customers') {
         const rows = await loadMembers();
         return send(res, 200, {
-          ok: true, redeemCost: cfg.redeemCost,
+          ok: true, redeemCost: cfg.redeemCost, maxDelta: cfg.maxDelta,
           ...data.listCustomers(rows, { q: q.get('q') || '', filter: q.get('filter') || 'all', sort: q.get('sort') || 'name', dir: q.get('dir') || '', page: q.get('page') || 1, size: q.get('size') || 50, redeemCost: cfg.redeemCost }),
         });
       }
@@ -220,7 +224,7 @@ function createHandler(deps = {}) {
         if (!member) return send(res, 404, { ok: false, error: 'member_not_found' });
         let events = null;
         try { events = await data.customerHistory(member, { listMemberEvents: deps.listMemberEvents }); } catch { events = null; }
-        return send(res, 200, { ok: true, redeemCost: cfg.redeemCost, customer: data.customer(member), history: events });
+        return send(res, 200, { ok: true, redeemCost: cfg.redeemCost, maxDelta: cfg.maxDelta, customer: data.customer(member), history: events });
       }
       if (view === 'history') {
         const rows = await loadMembers();
