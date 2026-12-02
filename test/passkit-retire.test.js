@@ -80,3 +80,25 @@ test('passkit-retire: the batch stops at the first PassKit answer it does not un
   assert.deepEqual(w.calls, [['delete', 'PKAAAAAAAAAA2']], 'the second card is never tried and nothing is marked retired');
   assert.equal(w.ours.PKAAAAAAAAAA2.passkit_retired_at, undefined);
 });
+
+test('passkit-retire: a delete PassKit answers but does not carry out stops the batch, and nothing is marked', async () => {
+  // request() reads any 2xx as success, even an empty body, and the delete
+  // route is unproven: a route accepted and ignored, or a soft delete, would
+  // otherwise mark every card retired while PassKit went on taking stamps.
+  for (const after of ['still there', 'unwell']) {
+    const w = world();
+    w.deps.passkit.deleteMember = async (id) => { w.calls.push(['delete', id]); return null; }; // 200, empty body, nothing deleted
+    if (after === 'unwell') {
+      let reads = 0;
+      const read = w.deps.passkit.getMember;
+      w.deps.passkit.getMember = async (ref) => { reads += 1; if (reads > 1) throw new realPasskit.PassKitError(500, 'internal', null, '/x'); return read(ref); };
+    }
+    const h = createHandler(w.deps);
+    const r = res();
+    await h({ method: 'POST', headers: H, body: { ids: ['PKAAAAAAAAAA2', 'PKAAAAAAAAAA1'], apply: true } }, r);
+    assert.deepEqual([r.statusCode, r.body.stoppedAt, r.body.deleted, r.body.notReached], [502, 'PKAAAAAAAAAA2', 0, 1], after);
+    assert.equal(r.body.results[0].reason, after === 'still there' ? 'still_in_passkit' : undefined, after);
+    assert.deepEqual(w.calls, [['delete', 'PKAAAAAAAAAA2']], `${after}: not marked, and the next card is not tried`);
+    assert.equal(w.ours.PKAAAAAAAAAA2.passkit_retired_at, undefined);
+  }
+});

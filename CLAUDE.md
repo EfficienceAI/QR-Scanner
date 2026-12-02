@@ -288,7 +288,12 @@ change that depends on them.
 members in PassKit and keeps the customer and their points here. It is a dry
 run unless `apply: true`, refuses a card whose customer is not in `members`,
 raises our balance to PassKit's when PassKit holds more (never lowers it), and
-stops a batch at the first PassKit answer it does not understand.
+stops a batch at the first PassKit answer it does not understand. A card counts
+as deleted only when PassKit answers 404 for it straight after the delete:
+`lib/passkit.js` reads any 2xx as success, so a route PassKit accepts and
+ignores, or a soft delete, would otherwise mark the whole run retired while
+PassKit went on taking stamps. A member still there stops the batch
+(`still_in_passkit`) unmarked.
 
 A deleted card may still be in the customer's Wallet with the PassKit id as its
 QR. `retiredMember` in `api/loyalty.js` serves such a scan from `members`:

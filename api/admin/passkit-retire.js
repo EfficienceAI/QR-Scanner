@@ -13,12 +13,20 @@
  *  2. PassKit's balance is read. If it is higher than ours, ours is raised to
  *     it first, so no stamp is lost. Ours is never lowered.
  *  3. The member is deleted in PassKit. THIS CANNOT BE UNDONE THERE.
- *  4. Our row is marked passkit_retired_at, from which the scanner serves the
+ *  4. PassKit is asked for the member again. Only a 404 counts as deleted: a
+ *     member PassKit still serves stops the batch (`still_in_passkit`).
+ *  5. Our row is marked passkit_retired_at, from which the scanner serves the
  *     card (if it is still in a Wallet) from our records: see retiredMember in
  *     api/loyalty.js.
  *
  * A batch stops at the first PassKit answer it does not understand, so a
- * wrong assumption about PassKit costs one card, not two thousand.
+ * wrong assumption about PassKit costs one card, not two thousand. Step 4 is
+ * what makes that true of the delete: lib/passkit.js reads any 2xx as
+ * success, even an empty one, and the delete route is not yet proven, so a
+ * route PassKit accepts and ignores, or a soft delete, would otherwise mark
+ * every card in the run retired while PassKit went on taking its stamps.
+ * A member still there straight after the delete is not marked; if PassKit
+ * was merely slow to drop it, the next run marks it (`not_in_passkit`).
  * At most 25 ids a call; scripts/retire-passkit.mjs feeds a list through.
  */
 
@@ -45,6 +53,20 @@ function createHandler(deps = {}) {
   const db = deps.db || defaultDb;
   const pk = deps.passkit || passkit;
   const m = deps.members || members;
+
+  /** Gone means PassKit now answers 404 for the id. Throws, with a reason, on anything else. */
+  async function confirmGone(id) {
+    try {
+      await pk.getMember({ id });
+    } catch (err) {
+      if (err instanceof pk.PassKitError && err.status === 404) return;
+      throw err;
+    }
+    const err = new Error('PassKit accepted the delete but still serves this member, so it was not marked retired.');
+    err.reason = 'still_in_passkit';
+    throw err;
+  }
+
   return async function handler(req, res) {
     if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return send(res, 405, { ok: false, error: 'method_not_allowed' }); }
     const env = deps.env || process.env;
@@ -90,13 +112,15 @@ function createHandler(deps = {}) {
 
         if (out.passkit > out.ours) await m.syncPoints(member.id, out.passkit, { db });
         await pk.deleteMember(id);
+        await confirmGone(id);
         await m.markPasskitRetired(member.id, { db });
         out.result = 'deleted';
         log({ event: 'retired', id, member: member.id, ours: out.ours, passkit: out.passkit, keep: out.keep });
       } catch (err) {
         out.result = 'error'; out.status = err.status; out.message = String(err.message || err).slice(0, 300);
+        if (err.reason) out.reason = err.reason;
         stopped = id;
-        log({ event: 'stopped', id, status: err.status, message: out.message });
+        log({ event: 'stopped', id, reason: err.reason, status: err.status, message: out.message });
         break;
       }
     }
