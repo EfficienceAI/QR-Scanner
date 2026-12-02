@@ -11,6 +11,9 @@
     "api/loyalty.js": {
       "maxDuration": 60
     },
+    "api/dashboard.js": {
+      "maxDuration": 60
+    },
     "api/pass/*.js": {
       "maxDuration": 60,
       "includeFiles": "{pass-template,certs}/**"

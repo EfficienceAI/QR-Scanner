@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Loyalty dashboard</title>
+<!--
+  The owner's dashboard. One file, no framework, no CDN: the same rule as the
+  scanner page. Everything it shows comes from /api/dashboard, which wants a
+  PIN first (lib/dashboard-auth.js). Text reaches the page through
+  textContent only and is never parsed as HTML, because names and emails are
+  whatever a customer typed on the sign-up page (test/dashboard.test.js
+  fails if that changes).
+-->
+<style>
+  :root {
+    --bg: #f5f4f0; --surface: #ffffff; --surface-2: #faf9f6; --line: #e4e1d9; --line-2: #efede7;
+    --ink: #1b1d1c; --ink-2: #5b605d; --ink-3: #8a8f8b;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --accent-tint: #e3f0ec;
+    --bar: #2a8a72; --bar-dim: #b9d8cf;
+    --good: #1c7a4d; --bad: #b3261e; --bad-tint: #fbeae8;
+    --radius: 14px; --radius-sm: 9px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --shadow: 0 1px 2px rgba(20, 24, 22, 0.05), 0 6px 20px rgba(20, 24, 22, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121413; --surface: #1b1e1d; --surface-2: #202423; --line: #2e3331; --line-2: #262a29;
+      --ink: #eef0ee; --ink-2: #a9afab; --ink-3: #7c837f;
+      --accent: #4fb89d; --accent-ink: #0c1512; --accent-tint: #1d322c;
+      --bar: #4fb89d; --bar-dim: #2c4a41;
+      --good: #5fcf96; --bad: #ff8a80; --bad-tint: #3a211f;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px 64px; }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* sign-in */
+  .login { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+  .login form { width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); }
+  .login .eyebrow { color: var(--ink-3); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .login h1 { margin: 6px 0 20px; font-size: 22px; letter-spacing: -0.01em; }
+  .login label { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+  .login input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 18px; letter-spacing: 0.18em; }
+  .login input:focus, .search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.danger { color: var(--bad); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .login .btn { width: 100%; height: 46px; margin-top: 14px; }
+  .msg { margin-top: 12px; font-size: 13px; color: var(--bad); min-height: 18px; }
+
+  /* frame */
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 0 14px; }
+  header.top .eyebrow { color: var(--ink-3); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  header.top h1 { margin: 2px 0 0; font-size: 22px; letter-spacing: -0.01em; }
+  header.top .acts { display: flex; gap: 8px; }
+  nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; }
+  nav.tabs button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .seg, .chips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .seg { background: var(--line-2); border-radius: 10px; padding: 3px; }
+  .seg button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+  .chips button { border: 1px solid var(--line); background: var(--surface); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+  .chips button[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--ink); }
+  .note { color: var(--ink-3); font-size: 13px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  h2 { font-size: 15px; margin: 0; }
+
+  /* tiles */
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tile { padding: 16px 18px; }
+  .tile .lab { font-size: 13px; color: var(--ink-2); }
+  .tile .val { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin-top: 2px; }
+  .tile .sub { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; display: flex; align-items: center; gap: 4px; min-height: 18px; }
+  .tile .sub svg { width: 14px; height: 14px; }
+  .tile.small .val { font-size: 22px; }
+  .sub.up { color: var(--good); } .sub.down { color: var(--bad); }
+
+  /* charts */
+  .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+  .chart { padding: 16px 16px 10px; position: relative; min-width: 0; }
+  .chart .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .chart .head .tot { font-size: 13px; color: var(--ink-2); }
+  .chart svg { display: block; width: 100%; height: auto; margin-top: 8px; overflow: visible; }
+  .chart .grid { stroke: var(--line-2); stroke-width: 1; }
+  .chart .base { stroke: var(--line); stroke-width: 1; }
+  .chart .bar { fill: var(--bar); }
+  .chart .bar.dim { fill: var(--bar-dim); }
+  .chart text { fill: var(--ink-3); font-size: 11px; font-family: var(--font); }
+  .tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 5px 8px; border-radius: 7px; white-space: nowrap; transform: translate(-50%, -100%); z-index: 2; }
+  .tip b { font-weight: 700; }
+  .lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .list { padding: 16px 18px; }
+  .list ul { list-style: none; margin: 10px 0 0; padding: 0; }
+  .list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-2); font-size: 14px; }
+  .list li span:last-child { color: var(--ink-3); white-space: nowrap; }
+  .linklike { border: 0; background: none; padding: 0; color: inherit; font-weight: 600; text-align: left; }
+  .linklike:hover { text-decoration: underline; }
+
+  /* tables */
+  .search { position: relative; flex: 1 1 260px; max-width: 380px; }
+  .search svg { position: absolute; left: 12px; top: 11px; color: var(--ink-3); }
+  .search input { width: 100%; height: 40px; padding: 0 12px 0 38px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+  td.wrapok { white-space: normal; }
+  th { font-size: 12px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; background: var(--surface-2); }
+  th button { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; display: inline-flex; align-items: center; gap: 4px; }
+  th button svg { width: 12px; height: 12px; opacity: 0.9; }
+  th.r, td.r { text-align: right; }
+  tbody tr.click { cursor: pointer; }
+  tbody tr.click:hover { background: var(--surface-2); }
+  tr:last-child td { border-bottom: 0; }
+  .muted { color: var(--ink-3); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--line-2); color: var(--ink-2); }
+  .pill.go { background: var(--accent-tint); color: var(--ink); }
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line-2); font-size: 13px; color: var(--ink-2); }
+  .empty { padding: 36px 16px; text-align: center; color: var(--ink-3); }
+  .plus { color: var(--good); font-weight: 600; } .minus { color: var(--bad); font-weight: 600; }
+
+  /* customer panel */
+  dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); width: min(440px, 100vw); max-width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0 0 0 auto; box-shadow: -12px 0 40px rgba(0,0,0,0.18); }
+  dialog::backdrop { background: rgba(10, 14, 12, 0.45); }
+  .panel { display: flex; flex-direction: column; height: 100%; }
+  .panel .phead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 20px 14px; border-bottom: 1px solid var(--line-2); }
+  .panel h3 { margin: 0; font-size: 19px; letter-spacing: -0.01em; }
+  .panel .pbody { padding: 16px 20px 28px; overflow-y: auto; flex: 1; }
+  .iconbtn { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); display: inline-grid; place-items: center; flex: none; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; margin: 0 0 16px; }
+  .facts dt { color: var(--ink-3); } .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .balance { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line-2); }
+  .balance .big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; }
+  .adjust { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .adjust .lab { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+  .stepper { display: flex; align-items: center; gap: 8px; }
+  .stepper input { width: 72px; height: 40px; text-align: center; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 16px; }
+  .adjust .go { display: flex; gap: 8px; margin-top: 10px; }
+  .adjust .go .btn { flex: 1; }
+  .confirm { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--accent-tint); font-size: 14px; }
+  .confirm.take { background: var(--bad-tint); }
+  .confirm .go { margin-top: 8px; }
+  .done { margin-top: 10px; font-size: 13px; color: var(--good); min-height: 18px; }
+  .done.err { color: var(--bad); }
+  .panel h4 { margin: 22px 0 6px; font-size: 13px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .hist { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+  .hist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-2); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 860px) {
+    .charts, .lists { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 620px) {
+    .wrap { padding: 0 14px 48px; }
+    .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tiles .tile:first-child { grid-column: 1 / -1; }
+    .tile .val { font-size: 26px; }
+    header.top h1 { font-size: 19px; }
+    .hide-s { display: none; }
+    th, td { padding: 10px 12px; }
+    .btn .t { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M15 16l4-4-4-4"/><path d="M19 12H9"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M6 13l6 6 6-6"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </defs>
+</svg>
+
+<main class="login" id="login" hidden>
+  <form id="loginForm" autocomplete="off">
+    <div class="eyebrow">Loyalty dashboard</div>
+    <h1 id="loginName">&nbsp;</h1>
+    <div id="loginOn">
+      <label for="pin">PIN</label>
+      <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required>
+      <button class="btn primary" type="submit" id="loginBtn">Sign in</button>
+    </div>
+    <div class="msg" id="loginMsg" role="alert"></div>
+  </form>
+</main>
+
+<div class="wrap" id="app" hidden>
+  <header class="top">
+    <div>
+      <div class="eyebrow">Loyalty dashboard</div>
+      <h1 id="shopName">&nbsp;</h1>
+    </div>
+    <div class="acts">
+      <button class="btn" type="button" id="refreshBtn" title="Refresh"><svg class="i"><use href="#i-refresh"/></svg><span class="t">Refresh</span></button>
+      <button class="btn" type="button" id="logoutBtn" title="Sign out"><svg class="i"><use href="#i-out"/></svg><span class="t">Sign out</span></button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="customers" aria-selected="false">Customers</button>
+    <button role="tab" data-tab="history" aria-selected="false">History</button>
+  </nav>
+
+  <section id="tab-overview">
+    <div class="row">
+      <div class="seg" id="rangeSeg" role="group" aria-label="Period">
+        <button data-range="7d" aria-pressed="false">7 days</button>
+        <button data-range="30d" aria-pressed="true">30 days</button>
+        <button data-range="90d" aria-pressed="false">90 days</button>
+        <button data-range="12m" aria-pressed="false">12 months</button>
+      </div>
+      <div class="note" id="ovNote"></div>
+    </div>
+    <div class="tiles">
+      <div class="card tile"><div class="lab">New sign-ups</div><div class="val num" id="kSign">–</div><div class="sub" id="kSignSub"></div></div>
+      <div class="card tile"><div class="lab">Stamps given</div><div class="val num" id="kStamp">–</div><div class="sub" id="kStampSub"></div></div>
+      <div class="card tile"><div class="lab">Free drinks redeemed</div><div class="val num" id="kRed">–</div><div class="sub" id="kRedSub"></div></div>
+    </div>
+    <div class="charts">
+      <div class="card chart" id="chSign"></div>
+      <div class="card chart" id="chStamp"></div>
+      <div class="card chart" id="chRed"></div>
+    </div>
+    <div class="row"><span></span><button class="btn" type="button" id="tableBtn" aria-expanded="false">View as table</button></div>
+    <div class="card tablewrap" id="trendTable" hidden style="margin-bottom:12px"></div>
+    <div class="tiles">
+      <div class="card tile small"><div class="lab">Customers</div><div class="val num" id="sCust">–</div><div class="sub" id="sCustSub"></div></div>
+      <div class="card tile small"><div class="lab">Points customers are holding</div><div class="val num" id="sPts">–</div><div class="sub">across every card</div></div>
+      <div class="card tile small"><div class="lab">Free drinks waiting to be claimed</div><div class="val num" id="sReady">–</div><div class="sub" id="sReadySub"></div></div>
+    </div>
+    <div class="lists">
+      <div class="card list"><h2>Latest sign-ups</h2><ul id="latestSign"></ul></div>
+      <div class="card list"><h2>Latest free drinks</h2><ul id="latestRed"></ul></div>
+    </div>
+  </section>
+
+  <section id="tab-customers" hidden>
+    <div class="row">
+      <div class="search"><svg class="i"><use href="#i-search"/></svg><label class="sr" for="q">Search customers</label><input id="q" type="search" placeholder="Search name, email or mobile" autocomplete="off"></div>
+      <div class="chips" id="custChips" role="group" aria-label="Show">
+        <button data-filter="all" aria-pressed="true">Everyone</button>
+        <button data-filter="new" aria-pressed="false">New in 30 days</button>
+        <button data-filter="ready" aria-pressed="false">Free drink ready</button>
+        <button data-filter="quiet" aria-pressed="false">Not seen in 90 days</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="tablewrap">
+        <table>
+          <thead><tr>
+            <th><button data-sort="name">Customer</button></th>
+            <th class="hide-s">Email</th>
+            <th class="hide-s">Mobile</th>
+            <th class="r"><button data-sort="points">Points</button></th>
+            <th class="hide-s"><button data-sort="joined">Joined</button></th>
+            <th><button data-sort="last">Last stamp</button></th>
+          </tr></thead>
+          <tbody id="custBody"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="custEmpty" hidden>No customers match.</div>
+      <div class="pager"><span id="custCount"></span><span><button class="btn" type="button" id="custPrev">Previous</button> <button class="btn" type="button" id="custNext">Next</button></span></div>
+    </div>
+  </section>
+
+  <section id="tab-history" hidden>
+    <div class="row">
+      <div class="chips" id="histChips" role="group" aria-label="Show">
+        <button data-type="all" aria-pressed="true">Everything</button>
+        <button data-type="add" aria-pressed="false">Stamps</button>
+        <button data-type="redeem" aria-pressed="false">Free drinks</button>
+        <button data-type="remove" aria-pressed="false">Points taken off</button>
+      </div>
+      <div class="note">Newest first</div>
+    </div>
+    <div class="card">
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>When</th><th>Customer</th><th>What happened</th><th class="r">Points</th><th class="hide-s">Where</th></tr></thead>
+          <tbody id="histBody"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="histEmpty" hidden>Nothing here yet.</div>
+      <div class="pager"><span id="histCount"></span><button class="btn" type="button" id="histMore">Show more</button></div>
+    </div>
+  </section>
+</div>
+
+<dialog id="panel" aria-labelledby="pName">
+  <div class="panel">
+    <div class="phead">
+      <div><h3 id="pName">&nbsp;</h3><div class="note" id="pSub"></div></div>
+      <button class="iconbtn" type="button" id="pClose" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="pbody">
+      <dl class="facts" id="pFacts"></dl>
+      <div class="balance"><span class="big num" id="pPoints">0</span><span class="muted" id="pPointsLab">points</span></div>
+      <div class="adjust">
+        <div class="lab">Change points</div>
+        <div class="stepper">
+          <button class="iconbtn" type="button" id="stepDown" aria-label="One fewer"><svg class="i"><use href="#i-minus"/></svg></button>
+          <label class="sr" for="amount">How many points</label>
+          <input id="amount" type="number" min="1" max="99" step="1" value="1" inputmode="numeric">
+          <button class="iconbtn" type="button" id="stepUp" aria-label="One more"><svg class="i"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="go">
+          <button class="btn primary" type="button" id="addBtn">Add points</button>
+          <button class="btn danger" type="button" id="takeBtn">Take off points</button>
+        </div>
+        <div class="confirm" id="confirm" hidden>
+          <div id="confirmText"></div>
+          <div class="go"><button class="btn primary" type="button" id="confirmYes">Yes, do it</button><button class="btn" type="button" id="confirmNo">Cancel</button></div>
+        </div>
+        <div class="done" id="adjustMsg" role="status"></div>
+      </div>
+      <h4>Their history</h4>
+      <ul class="hist" id="pHist"></ul>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  'use strict';
+  var API = '/api/dashboard';
+  var state = { tz: 'Europe/London', range: '30d', cost: 9, cust: { q: '', filter: 'all', sort: 'name', dir: '', page: 1 }, hist: { type: 'all', page: 1, shown: 0 }, open: null, overview: null };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- small helpers
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'class') n.className = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  var SVG = 'http://www.w3.org/2000/svg';
+  function sv(tag, attrs, text) {
+    var n = document.createElementNS(SVG, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function icon(name) {
+    var s = sv('svg', { 'class': 'i', 'aria-hidden': 'true' });
+    var u = sv('use', {}); u.setAttribute('href', '#i-' + name); s.appendChild(u);
+    return s;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  var nf = new Intl.NumberFormat('en-GB');
+  function n0(v) { return nf.format(Number(v) || 0); }
+  function plural(n, one, many) { return n0(n) + ' ' + (Number(n) === 1 ? one : many); }
+  function fmt(iso, opts) {
+    if (!iso) return '';
+    try { return new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: state.tz }, opts)).format(new Date(iso)); } catch (e) { return ''; }
+  }
+  function day(iso) { return fmt(iso, { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function when(iso) { return fmt(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function ago(iso) {
+    if (!iso) return 'Never';
+    // calendar days on the shop's clock, so 11pm last night is "Yesterday", not "Today"
+    // en-CA prints a date as 2026-12-02, which every browser parses the same way
+    var key = function (t) { try { return Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: state.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t))); } catch (e) { return NaN; } };
+    var d = Math.round((key(new Date().toISOString()) - key(iso)) / 86400000);
+    if (!(d >= 0) || d === 0) return d === 0 ? 'Today' : day(iso);
+    if (d === 1) return 'Yesterday';
+    if (d < 30) return d + ' days ago';
+    return day(iso);
+  }
+
+  function api(method, query, body) {
+    return fetch(API + (query || ''), {
+      method: method, credentials: 'same-origin', cache: 'no-store',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401 && j.error === 'signed_out') { showLogin('Your session ended. Sign in again.'); throw new Error('signed_out'); }
+        if (!r.ok || !j.ok) { var e = new Error(j.message || 'Something went wrong. Try again.'); e.status = r.status; e.body = j; throw e; }
+        return j;
+      });
+    });
+  }
+
+  // ---------- sign-in
+  function showLogin(msg, name) {
+    $('app').hidden = true; $('login').hidden = false;
+    if ($('panel').open) $('panel').close();
+    if (name) $('loginName').textContent = name;
+    $('loginMsg').textContent = msg || '';
+    $('pin').value = '';
+    setTimeout(function () { try { $('pin').focus(); } catch (e) {} }, 30);
+  }
+  function showApp(name) {
+    $('login').hidden = true; $('app').hidden = false;
+    $('shopName').textContent = name || '';
+    document.title = (name ? name + ' · ' : '') + 'Loyalty dashboard';
+    loadOverview();
+  }
+  $('loginForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = $('loginBtn'); btn.disabled = true; $('loginMsg').textContent = '';
+    api('POST', '', { action: 'login', pin: $('pin').value }).then(function (j) {
+      if (j.tz) state.tz = j.tz;
+      showApp(j.name);
+    }).catch(function (e) { if (e.message !== 'signed_out') { $('loginMsg').textContent = e.message; $('pin').value = ''; $('pin').focus(); } })
+      .then(function () { btn.disabled = false; });
+  });
+  $('logoutBtn').addEventListener('click', function () {
+    api('POST', '', { action: 'logout' }).catch(function () {}).then(function () { showLogin('', $('shopName').textContent); });
+  });
+
+  // ---------- tabs
+  var loaded = { customers: false, history: false };
+  document.querySelectorAll('nav.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { openTab(b.getAttribute('data-tab')); });
+  });
+  function openTab(name) {
+    document.querySelectorAll('nav.tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === name)); });
+    ['overview', 'customers', 'history'].forEach(function (t) { $('tab-' + t).hidden = t !== name; });
+    if (name === 'customers' && !loaded.customers) loadCustomers();
+    if (name === 'history' && !loaded.history) loadHistory(true);
+  }
+  function press(group, attr, value) {
+    group.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute(attr) === value)); });
+  }
+  $('refreshBtn').addEventListener('click', function () {
+    loadOverview(true);
+    if (loaded.customers) loadCustomers();
+    if (loaded.history) loadHistory(true);
+  });
+
+  // ---------- overview
+  var RANGE_WORDS = { '7d': '7 days', '30d': '30 days', '90d': '90 days', '12m': '12 months' };
+  $('rangeSeg').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    state.range = b.getAttribute('data-range'); press($('rangeSeg'), 'data-range', state.range); loadOverview();
+  });
+  function delta(node, now, before) {
+    clear(node); node.className = 'sub';
+    var words = 'the ' + RANGE_WORDS[state.range] + ' before';
+    if (!before && !now) { node.textContent = 'none in ' + words + ' either'; return; }
+    if (!before) { node.textContent = 'none in ' + words; return; }
+    var pct = Math.round(((now - before) / before) * 100);
+    if (pct === 0) { node.textContent = 'same as ' + words; return; }
+    node.className = 'sub ' + (pct > 0 ? 'up' : 'down');
+    node.appendChild(icon(pct > 0 ? 'up' : 'down'));
+    node.appendChild(document.createTextNode(Math.abs(pct) + '% ' + (pct > 0 ? 'up' : 'down') + ' on ' + words + ' (' + n0(before) + ')'));
+  }
+  function loadOverview(fresh) {
+    $('ovNote').textContent = 'Loading…';
+    api('GET', '?view=overview&range=' + state.range + (fresh ? '&fresh=1' : '')).then(function (o) {
+      state.overview = o; state.cost = o.redeemCost || 9; if (o.tz) state.tz = o.tz;
+      $('shopName').textContent = o.name || $('shopName').textContent;
+      $('kSign').textContent = n0(o.totals.signups); delta($('kSignSub'), o.totals.signups, o.previous.signups);
+      if (o.eventsUnavailable) {
+        $('kStamp').textContent = '–'; $('kRed').textContent = '–';
+        $('kStampSub').textContent = 'not available right now'; $('kRedSub').textContent = 'not available right now';
+      } else {
+        $('kStamp').textContent = n0(o.totals.stamps); delta($('kStampSub'), o.totals.stamps, o.previous.stamps);
+        $('kRed').textContent = n0(o.totals.redeems); delta($('kRedSub'), o.totals.redeems, o.previous.redeems);
+      }
+      $('sCust').textContent = n0(o.standing.customers);
+      $('sCustSub').textContent = n0(o.standing.visited30) + ' had a stamp in the last 30 days';
+      $('sPts').textContent = n0(o.standing.pointsHeld);
+      $('sReady').textContent = n0(o.standing.rewardReady);
+      $('sReadySub').textContent = 'customers with ' + state.cost + ' points or more';
+      chart($('chSign'), 'Sign-ups', o.buckets, 'signups', 'sign-up', 'sign-ups');
+      chart($('chStamp'), 'Stamps given', o.buckets, 'stamps', 'stamp', 'stamps', o.eventsUnavailable);
+      chart($('chRed'), 'Free drinks redeemed', o.buckets, 'redeems', 'free drink', 'free drinks', o.eventsUnavailable);
+      trendTable(o);
+      $('ovNote').textContent = 'Updated ' + fmt(new Date().toISOString(), { hour: '2-digit', minute: '2-digit' });
+    }).catch(function (e) { if (e.message !== 'signed_out') $('ovNote').textContent = e.message; });
+
+    api('GET', '?view=customers&filter=all&sort=joined&dir=desc&size=6').then(function (c) {
+      var ul = $('latestSign'); clear(ul);
+      var rows = c.rows.filter(function (r) { return r.joined; });
+      if (!rows.length) ul.appendChild(el('li', { 'class': 'muted', text: 'No sign-ups yet.' }));
+      rows.forEach(function (r) {
+        var b = el('button', { 'class': 'linklike', type: 'button', text: r.name });
+        b.addEventListener('click', function () { openCustomer(r.id); });
+        ul.appendChild(el('li', null, [b, el('span', { text: ago(r.joined) })]));
+      });
+    }).catch(function () {});
+    api('GET', '?view=history&type=redeem&size=6').then(function (h) {
+      var ul = $('latestRed'); clear(ul);
+      if (!h.rows.length) ul.appendChild(el('li', { 'class': 'muted', text: 'No free drinks redeemed yet.' }));
+      h.rows.forEach(function (r) { ul.appendChild(el('li', null, [who(r), el('span', { text: when(r.at) })])); });
+    }).catch(function () {});
+  }
+  function who(r) {
+    if (!r.customer) return el('span', { 'class': 'muted', text: 'A card not on the list' });
+    var b = el('button', { 'class': 'linklike', type: 'button', text: r.customer.name });
+    b.addEventListener('click', function (ev) { ev.stopPropagation(); openCustomer(r.customer.id); });
+    return b;
+  }
+
+  // One measure per chart, one scale each: never two measures on one axis.
+  function niceMax(v) {
+    if (v <= 4) return 4;
+    var p = Math.pow(10, Math.floor(Math.log10(v))), m = v / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 4 ? 4 : m <= 5 ? 5 : 10) * p;
+  }
+  function chart(box, title, buckets, key, one, many, unavailable) {
+    clear(box);
+    var total = buckets.reduce(function (a, b) { return a + (b[key] || 0); }, 0);
+    box.appendChild(el('div', { 'class': 'head' }, [el('h2', { text: title }), el('span', { 'class': 'tot num', text: unavailable ? '' : plural(total, one, many) })]));
+    if (unavailable) { box.appendChild(el('div', { 'class': 'empty', text: 'Not available right now.' })); return; }
+    var W = 360, H = 170, L = 30, R = 6, T = 8, B = 22, pw = W - L - R, ph = H - T - B;
+    var max = niceMax(Math.max.apply(null, buckets.map(function (b) { return b[key] || 0; }).concat([1])));
+    var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': title + ': ' + plural(total, one, many) + ' in the last ' + RANGE_WORDS[state.range] });
+    [0.5, 1].forEach(function (f) {
+      var y = T + ph - ph * f;
+      svg.appendChild(sv('line', { x1: L, x2: W - R, y1: y, y2: y, 'class': 'grid' }));
+      svg.appendChild(sv('text', { x: L - 6, y: y + 4, 'text-anchor': 'end' }, n0(max * f)));
+    });
+    svg.appendChild(sv('text', { x: L - 6, y: T + ph + 4, 'text-anchor': 'end' }, '0'));
+    var n = buckets.length, step = pw / n, bw = Math.max(2, Math.min(22, step - 2));
+    var tip = el('div', { 'class': 'tip' }); tip.hidden = true;
+    var bars = [];
+    buckets.forEach(function (b, i) {
+      var v = b[key] || 0, h = v ? Math.max(2, (v / max) * ph) : 0, x = L + i * step + (step - bw) / 2, y = T + ph - h, r = Math.min(3, bw / 2, h);
+      if (h) {
+        var d = 'M' + x + ',' + (T + ph) + ' V' + (y + r) + ' Q' + x + ',' + y + ' ' + (x + r) + ',' + y + ' H' + (x + bw - r) + ' Q' + (x + bw) + ',' + y + ' ' + (x + bw) + ',' + (y + r) + ' V' + (T + ph) + ' Z';
+        bars[i] = svg.appendChild(sv('path', { d: d, 'class': 'bar' }));
+      }
+      var hit = sv('rect', { x: L + i * step, y: T, width: step, height: ph + B, fill: 'transparent', tabindex: '0', 'aria-label': b.label + ': ' + plural(v, one, many) });
+      function show() {
+        bars.forEach(function (p, j) { if (p) p.setAttribute('class', j === i ? 'bar' : 'bar dim'); });
+        clear(tip); tip.appendChild(el('b', { text: n0(v) })); tip.appendChild(document.createTextNode(' · ' + b.label));
+        var sb = svg.getBoundingClientRect(), bb = box.getBoundingClientRect(), k = sb.width / W;
+        var cx = (sb.left - bb.left) + (x + bw / 2) * k;
+        tip.style.left = Math.max(46, Math.min(bb.width - 46, cx)) + 'px';
+        tip.style.top = ((sb.top - bb.top) + y * k - 6) + 'px';
+        tip.hidden = false;
+      }
+      function hide() { tip.hidden = true; bars.forEach(function (p) { if (p) p.setAttribute('class', 'bar'); }); }
+      hit.addEventListener('mouseenter', show); hit.addEventListener('focus', show);
+      hit.addEventListener('mouseleave', hide); hit.addEventListener('blur', hide);
+      hit.addEventListener('touchstart', show, { passive: true });
+      svg.appendChild(hit);
+    });
+    svg.appendChild(sv('line', { x1: L, x2: W - R, y1: T + ph, y2: T + ph, 'class': 'base' }));
+    // first, middle and last label only: a label under every bar would collide
+    [[0, 'start'], [Math.floor((n - 1) / 2), 'middle'], [n - 1, 'end']].forEach(function (p) {
+      var i = p[0], x = p[1] === 'start' ? L : p[1] === 'end' ? W - R : L + i * step + step / 2;
+      svg.appendChild(sv('text', { x: x, y: H - 5, 'text-anchor': p[1] }, buckets[i].label));
+    });
+    box.appendChild(svg); box.appendChild(tip);
+  }
+  function trendTable(o) {
+    var box = $('trendTable'); clear(box);
+    var head = el('tr', null, [el('th', { text: o.bucket === 'month' ? 'Month' : 'Day' }), el('th', { 'class': 'r', text: 'Sign-ups' }), el('th', { 'class': 'r', text: 'Stamps' }), el('th', { 'class': 'r', text: 'Free drinks' })]);
+    var body = el('tbody');
+    o.buckets.slice().reverse().forEach(function (b) {
+      body.appendChild(el('tr', null, [el('td', { text: b.label }), el('td', { 'class': 'r num', text: n0(b.signups) }), el('td', { 'class': 'r num', text: o.eventsUnavailable ? '–' : n0(b.stamps) }), el('td', { 'class': 'r num', text: o.eventsUnavailable ? '–' : n0(b.redeems) })]));
+    });
+    box.appendChild(el('table', null, [el('thead', null, [head]), body]));
+  }
+  $('tableBtn').addEventListener('click', function () {
+    var t = $('trendTable'); t.hidden = !t.hidden;
+    this.setAttribute('aria-expanded', String(!t.hidden)); this.textContent = t.hidden ? 'View as table' : 'Hide table';
+  });
+
+  // ---------- customers
+  var qTimer = null;
+  $('q').addEventListener('input', function () {
+    clearTimeout(qTimer); var v = this.value;
+    qTimer = setTimeout(function () { state.cust.q = v; state.cust.page = 1; loadCustomers(); }, 220);
+  });
+  $('custChips').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    state.cust.filter = b.getAttribute('data-filter'); state.cust.page = 1; press($('custChips'), 'data-filter', state.cust.filter); loadCustomers();
+  });
+  document.querySelectorAll('th button[data-sort]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var s = b.getAttribute('data-sort'), c = state.cust;
+      if (c.sort === s) c.dir = (c.dir || (s === 'name' ? 'asc' : 'desc')) === 'asc' ? 'desc' : 'asc';
+      else { c.sort = s; c.dir = s === 'name' ? 'asc' : 'desc'; }
+      c.page = 1; loadCustomers();
+    });
+  });
+  $('custPrev').addEventListener('click', function () { if (state.cust.page > 1) { state.cust.page -= 1; loadCustomers(); } });
+  $('custNext').addEventListener('click', function () { state.cust.page += 1; loadCustomers(); });
+  function loadCustomers() {
+    loaded.customers = true;
+    var c = state.cust;
+    api('GET', '?view=customers&q=' + encodeURIComponent(c.q) + '&filter=' + c.filter + '&sort=' + c.sort + '&dir=' + c.dir + '&page=' + c.page).then(function (j) {
+      state.cost = j.redeemCost || state.cost;
+      var body = $('custBody'); clear(body);
+      j.rows.forEach(function (r) {
+        var pts = el('td', { 'class': 'r num' }, [el('span', { 'class': 'pill' + (r.points >= state.cost ? ' go' : ''), text: n0(r.points) })]);
+        var tr = el('tr', { 'class': 'click', tabindex: '0' }, [
+          el('td', null, [el('strong', { text: r.name })]),
+          el('td', { 'class': 'hide-s muted', text: r.email || '' }),
+          el('td', { 'class': 'hide-s muted num', text: r.phone || '' }),
+          pts,
+          el('td', { 'class': 'hide-s muted', text: r.joined ? day(r.joined) : 'Earlier card' }),
+          el('td', { 'class': 'muted', text: ago(r.lastVisit) })
+        ]);
+        tr.addEventListener('click', function () { openCustomer(r.id); });
+        tr.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') openCustomer(r.id); });
+        body.appendChild(tr);
+      });
+      $('custEmpty').hidden = j.rows.length > 0;
+      var from = j.total ? (j.page - 1) * j.size + 1 : 0, to = Math.min(j.total, j.page * j.size);
+      $('custCount').textContent = j.total ? n0(from) + ' to ' + n0(to) + ' of ' + plural(j.total, 'customer', 'customers') : '';
+      $('custPrev').disabled = j.page <= 1; $('custNext').disabled = to >= j.total;
+      document.querySelectorAll('th button[data-sort]').forEach(function (b) {
+        var on = b.getAttribute('data-sort') === c.sort, old = b.querySelector('svg'); if (old) b.removeChild(old);
+        if (on) b.appendChild(icon((c.dir || (c.sort === 'name' ? 'asc' : 'desc')) === 'asc' ? 'up' : 'down'));
+      });
+    }).catch(function (e) { if (e.message !== 'signed_out') { clear($('custBody')); $('custEmpty').hidden = false; $('custEmpty').textContent = e.message; } });
+  }
+
+  // ---------- history
+  var WHAT = { add: 'Stamp added', redeem: 'Free drink redeemed', remove: 'Points taken off' };
+  function what(action, points) { return action === 'add' && points > 1 ? 'Points added' : (WHAT[action] || action); }
+  var WHERE = { till: 'At the till', dashboard: 'On this dashboard', old: 'Old card system' };
+  $('histChips').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    state.hist.type = b.getAttribute('data-type'); press($('histChips'), 'data-type', state.hist.type); loadHistory(true);
+  });
+  $('histMore').addEventListener('click', function () { state.hist.page += 1; loadHistory(false); });
+  function loadHistory(reset) {
+    loaded.history = true;
+    if (reset) { state.hist.page = 1; state.hist.shown = 0; }
+    api('GET', '?view=history&type=' + state.hist.type + '&page=' + state.hist.page).then(function (j) {
+      var body = $('histBody'); if (reset) clear(body);
+      j.rows.forEach(function (r) {
+        var add = r.action === 'add';
+        body.appendChild(el('tr', null, [
+          el('td', { 'class': 'muted', text: when(r.at) }),
+          el('td', null, [who(r)]),
+          el('td', { text: what(r.action, r.points) }),
+          el('td', { 'class': 'r num ' + (add ? 'plus' : 'minus'), text: (add ? '+' : '−') + n0(r.points) }),
+          el('td', { 'class': 'hide-s muted', text: WHERE[r.origin] || '' })
+        ]));
+      });
+      state.hist.shown += j.rows.length;
+      $('histEmpty').hidden = state.hist.shown > 0;
+      $('histCount').textContent = state.hist.shown ? 'Showing the latest ' + n0(state.hist.shown) : '';
+      $('histMore').hidden = !j.more;
+    }).catch(function (e) { if (e.message !== 'signed_out') { $('histEmpty').hidden = false; $('histEmpty').textContent = e.message; } });
+  }
+
+  // ---------- one customer
+  var panel = $('panel'), pending = 0;
+  $('pClose').addEventListener('click', function () { panel.close(); });
+  panel.addEventListener('click', function (ev) { if (ev.target === panel) panel.close(); });
+  function openCustomer(id) {
+    state.open = { id: id };
+    $('pName').textContent = 'Loading…'; $('pSub').textContent = ''; clear($('pFacts')); clear($('pHist'));
+    $('pPoints').textContent = '–'; $('adjustMsg').textContent = ''; $('adjustMsg').className = 'done'; $('confirm').hidden = true; $('amount').value = 1;
+    if (!panel.open) panel.showModal();
+    api('GET', '?view=customer&id=' + encodeURIComponent(id)).then(function (j) {
+      if (!state.open || state.open.id !== id) return;
+      state.open = j.customer; state.cost = j.redeemCost || state.cost;
+      renderCustomer(j.customer, j.history);
+    }).catch(function (e) { if (e.message !== 'signed_out') $('pName').textContent = e.message; });
+  }
+  function fact(dl, k, v) { dl.appendChild(el('dt', { text: k })); dl.appendChild(el('dd', { text: v })); }
+  function renderCustomer(c, hist) {
+    $('pName').textContent = c.name;
+    $('pSub').textContent = c.joined ? 'Joined ' + day(c.joined) : 'Moved over from the earlier card';
+    var dl = $('pFacts'); clear(dl);
+    fact(dl, 'Email', c.email || 'Not given'); fact(dl, 'Mobile', c.phone || 'Not given'); fact(dl, 'Last stamp', ago(c.lastVisit));
+    setPoints(c.points);
+    var ul = $('pHist'); clear(ul);
+    if (hist === null) ul.appendChild(el('li', { 'class': 'muted', text: 'History is not available right now.' }));
+    else if (!hist.length) ul.appendChild(el('li', { 'class': 'muted', text: 'Nothing recorded yet.' }));
+    else hist.forEach(function (h) {
+      var add = h.action === 'add';
+      ul.appendChild(el('li', null, [el('span', null, [el('span', { text: what(h.action, h.points) }), el('span', { 'class': 'muted', text: '  ' + when(h.at) })]), el('span', { 'class': 'num ' + (add ? 'plus' : 'minus'), text: (add ? '+' : '−') + n0(h.points) })]));
+    });
+  }
+  function setPoints(p) {
+    $('pPoints').textContent = n0(p);
+    $('pPointsLab').textContent = (p === 1 ? 'point' : 'points') + (p >= state.cost ? ' · free drink ready' : '');
+    $('takeBtn').disabled = p <= 0;
+  }
+  function amount() { var n = parseInt($('amount').value, 10); return n >= 1 && n <= 99 ? n : 0; }
+  $('stepDown').addEventListener('click', function () { $('amount').value = Math.max(1, (amount() || 1) - 1); $('confirm').hidden = true; });
+  $('stepUp').addEventListener('click', function () { $('amount').value = Math.min(99, (amount() || 0) + 1); $('confirm').hidden = true; });
+  function ask(sign) {
+    var n = amount(), c = state.open, msg = $('adjustMsg'); msg.textContent = ''; msg.className = 'done';
+    if (!c || !c.name) return;
+    if (!n) { msg.className = 'done err'; msg.textContent = 'Enter a number between 1 and 99.'; return; }
+    if (sign < 0 && n > c.points) { msg.className = 'done err'; msg.textContent = c.name + ' only has ' + plural(c.points, 'point', 'points') + '.'; return; }
+    pending = sign * n;
+    $('confirm').className = 'confirm' + (sign < 0 ? ' take' : '');
+    $('confirmText').textContent = (sign > 0 ? 'Add ' : 'Take off ') + plural(n, 'point', 'points') + (sign > 0 ? ' to ' : ' from ') + c.name + '? That takes them from ' + n0(c.points) + ' to ' + n0(c.points + pending) + '.';
+    $('confirm').hidden = false;
+  }
+  $('addBtn').addEventListener('click', function () { ask(1); });
+  $('takeBtn').addEventListener('click', function () { ask(-1); });
+  $('confirmNo').addEventListener('click', function () { $('confirm').hidden = true; });
+  $('confirmYes').addEventListener('click', function () {
+    var c = state.open, d = pending, btn = this, msg = $('adjustMsg'); if (!c || !d) return;
+    btn.disabled = true;
+    api('POST', '', { action: 'adjust', id: c.id, delta: d }).then(function (j) {
+      c.points = j.points; setPoints(j.points); $('confirm').hidden = true;
+      msg.className = 'done'; msg.textContent = (d > 0 ? 'Added ' : 'Took off ') + plural(Math.abs(d), 'point', 'points') + '. ' + c.name + ' now has ' + n0(j.points) + '.';
+      if (loaded.customers) loadCustomers();
+      if (loaded.history) loadHistory(true);
+      loadOverview();
+      api('GET', '?view=customer&id=' + encodeURIComponent(c.id)).then(function (k) { if (state.open && state.open.id === c.id) { var keep = k.customer; keep.points = j.points; state.open = keep; renderCustomer(keep, k.history); } }).catch(function () {});
+    }).catch(function (e) {
+      if (e.message === 'signed_out') return;
+      msg.className = 'done err'; msg.textContent = e.message;
+      if (e.body && typeof e.body.points === 'number') { c.points = e.body.points; setPoints(c.points); }
+      $('confirm').hidden = true;
+      // A reply can be lost after the change was made. Read the balance back before anyone tries again.
+      if (!(e.status === 400 || e.status === 403 || e.status === 409)) {
+        setTimeout(function () {
+          api('GET', '?view=customer&id=' + encodeURIComponent(c.id)).then(function (k) {
+            if (!state.open || state.open.id !== c.id) return;
+            state.open = k.customer; renderCustomer(k.customer, k.history);
+            msg.className = 'done err'; msg.textContent = e.message + ' Check the balance above before trying again.';
+          }).catch(function () {});
+        }, 1500);
+      }
+    }).then(function () { btn.disabled = false; pending = 0; });
+  });
+
+  // ---------- start
+  api('GET', '?view=session').then(function (s) {
+    if (s.tz) state.tz = s.tz;
+    if (!s.on) { showLogin('', s.name); $('loginOn').hidden = true; $('loginMsg').textContent = 'The dashboard is not switched on for this site yet.'; return; }
+    if (s.signedIn) showApp(s.name); else showLogin('', s.name);
+  }).catch(function () { showLogin('The dashboard could not be reached. Reload the page.'); });
+})();
+</script>
+</body>
+</html>
