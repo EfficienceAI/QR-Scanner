@@ -9,6 +9,7 @@
  *   node scripts/dev-server.mjs           # real PassKit + Supabase (needs env vars)
  *   node scripts/dev-server.mjs --mock    # everything stubbed in memory
  *   node scripts/dev-server.mjs --mock --port 4000
+ *   node scripts/dev-server.mjs --mock --demo   # plus invented customers, for the owner's dashboard (PIN 80480480)
  *
  * --mock is the one to use for testing: no credentials, no real customer
  * balance moved, a year of invented scan history so the chart has something to
@@ -143,6 +144,53 @@ const LEDGER = [];
   }
 })();
 
+/**
+ * --demo: a few hundred invented customers with a few months of stamps and
+ * free drinks, so the owner's dashboard (/dashboard/) has something to show.
+ * Off by default: the self-test counts rows and expects the tables as above.
+ */
+function seedDemo() {
+  const first = ['Amira', 'Ben', 'Chloe', 'Daniyal', 'Elena', 'Farah', 'George', 'Hana', 'Imran', 'Jess', 'Kasim', 'Lucia', 'Marco', 'Nadia', 'Omar', 'Priya', 'Qasim', 'Rosa', 'Sam', 'Tariq', 'Uma', 'Vito', 'Wren', 'Yusuf', 'Zara'];
+  const last = ['Ahmed', 'Bianchi', 'Clarke', 'Dawson', 'Esposito', 'Fox', 'Greco', 'Hussain', 'Iqbal', 'Jones', 'Khan', 'Leone', 'Malik', 'Nolan', 'Owen', 'Patel', 'Rossi', 'Shah', 'Taylor', 'Vali', 'Walsh', 'Young'];
+  let seed = 804;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const day = 86400000, now = Date.now();
+  const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  for (let i = 1; i <= 260; i += 1) {
+    const imported = i <= 120;
+    const name = `${first[Math.floor(rnd() * first.length)]} ${last[Math.floor(rnd() * last.length)]}`;
+    const joinedAgo = imported ? 52 : Math.floor(Math.pow(rnd(), 1.6) * 150);
+    const created = new Date(now - joinedAgo * day - Math.floor(rnd() * day * 0.4)).toISOString();
+    const m = {
+      id: uuid(i), full_name: name, email: `${name.toLowerCase().replace(' ', '.')}${i}@example.com`, email_norm: `${name.toLowerCase().replace(' ', '.')}${i}@example.com`,
+      phone: `+447700${String(900000 + i)}`, points: 0, status: 'active', source: imported ? 'passkit-import' : 'join',
+      // No PassKit id on purpose: a change made on the demo dashboard then takes our own path, which the mock holds in full.
+      passkit_member_id: null, pass_serial: `LBM-DEMO${String(i).padStart(4, '0')}`, pass_auth_token: 'demo-token-' + i, download_token: 'demo-dl-' + i,
+      consent_marketing: false, created_at: created, updated_at: created, pass_updated_at: created, last_visit_at: null,
+    };
+    const visits = Math.floor(rnd() * rnd() * 26);
+    const span = Math.min(joinedAgo, 150);
+    const times = Array.from({ length: visits }, () => now - Math.floor(rnd() * span * day)).sort((a, b) => a - b);
+    for (const t of times) {
+      const at = new Date(t); at.setUTCHours(7 + Math.floor(rnd() * 10), Math.floor(rnd() * 60), 0, 0);
+      if (at.getTime() > now) continue;
+      const iso = at.toISOString();
+      LEDGER.push({ action: 'add', points: 1, member_id: m.id, occurred_at: iso, source: 'scanner', external_id: null });
+      m.points += 1; m.last_visit_at = iso;
+      if (m.points >= 9 && rnd() < 0.6) {
+        LEDGER.push({ action: 'redeem', points: 9, member_id: m.id, occurred_at: new Date(at.getTime() + 60000).toISOString(), source: 'scanner', external_id: null });
+        m.points -= 9;
+      }
+    }
+    // The old card system's notes did not always say how many; the backfill
+    // stores those as null, and the dashboard says "not recorded".
+    if (imported && i % 12 === 0) {
+      LEDGER.push({ action: 'add', points: null, member_id: m.id, occurred_at: new Date(now - (40 + (i % 9)) * day).toISOString(), source: 'passkit-backfill', external_id: `demo-old:${i}` });
+    }
+    NATIVE.push(m);
+  }
+}
+
 const isScan = (r) => r.action === 'lookup' || (r.source === 'passkit-backfill' && (r.action === 'add' || r.action === 'redeem'));
 
 /**
@@ -198,8 +246,9 @@ const EMAILS = [];
 function postgrestFilter(url) {
   const out = [];
   for (const [k, v] of url.searchParams.entries()) {
-    if (k === 'select' || k === 'limit' || k === 'on_conflict' || k === 'order') continue;
+    if (k === 'select' || k === 'limit' || k === 'on_conflict' || k === 'order' || k === 'offset') continue;
     let m;
+    if ((m = /^gt\.(.*)$/.exec(v))) { out.push([k, (row) => String(row[k] ?? '') > m[1]]); continue; }
     if ((m = /^eq\.(.*)$/.exec(v))) out.push([k, (row) => String(row[k] ?? '') === m[1]]);
     else if ((m = /^in\.\((.*)\)$/.exec(v))) { const set = m[1].split(',').map((s) => s.replace(/^"|"$/g, '')); out.push([k, (row) => set.includes(String(row[k] ?? ''))]); }
   }
@@ -226,7 +275,10 @@ function mockMembersApi(p, url, init, body, prefer, reply) {
   const table = p.startsWith('/rest/v1/members') ? NATIVE : REGS;
   if (method === 'GET') {
     const limit = Number(url.searchParams.get('limit')) || Infinity;
-    return reply(200, table.filter(where).slice(0, limit));
+    // order=id.asc is the dashboard's keyset walk over members; nothing else here sorts.
+    const hit = table.filter(where);
+    if (url.searchParams.get('order') === 'id.asc') hit.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    return reply(200, hit.slice(0, limit));
   }
   if (method === 'POST') {
     const rows = (Array.isArray(body) ? body : [body]).map((r) => {
@@ -275,6 +327,16 @@ function installMockFetch() {
     // ---- PostgREST
     if (p.startsWith('/rest/v1/rpc/scan_series')) return reply(200, mockSeries(body));
     if (p.startsWith('/rest/v1/rpc/scan_totals')) return reply(200, mockTotals(body));
+    if (p.startsWith('/rest/v1/scan_events') && (init.method || 'GET').toUpperCase() === 'GET' && url.searchParams.has('action')) {
+      // The dashboard's history: action=in.(...), newest first, limit and offset, whole rows.
+      const where = postgrestFilter(url);
+      const offset = Number(url.searchParams.get('offset')) || 0;
+      const limit = Number(url.searchParams.get('limit')) || Infinity;
+      const rows = LEDGER.map((r, i) => ({ id: i + 1, ...r })).filter(where)
+        .sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || '')) || b.id - a.id)
+        .slice(offset, offset + limit);
+      return reply(200, rows);
+    }
     if (p.startsWith('/rest/v1/scan_events') && (init.method || 'GET').toUpperCase() === 'GET') {
       // The native scanner's history read: member_id=in.("a","b"), newest first.
       const inList = /^in\.\((.*)\)$/.exec(url.searchParams.get('member_id') || '');
@@ -366,6 +428,8 @@ if (MOCK) {
   process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://mock.supabase.co';
   process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'mock-service-key';
   process.env.ADMIN_SECRET = process.env.ADMIN_SECRET || 'mock-admin-secret';
+  // The owner's dashboard at /dashboard/ signs in with this.
+  process.env.DASHBOARD_PIN = process.env.DASHBOARD_PIN || '80480480';
   // Pass recovery emails land in the EMAILS array instead of Resend.
   process.env.RESEND_API_KEY = process.env.RESEND_API_KEY || 'mock-resend-key';
   process.env.RESEND_FROM = process.env.RESEND_FROM || 'La Bottega Milanese <loyalty@example.com>';
@@ -391,6 +455,7 @@ if (MOCK) {
   }
   process.env.APNS_ENABLED = process.env.APNS_ENABLED || 'false';
   installMockFetch();
+  if (args.includes('--demo')) seedDemo();
 }
 
 // ------------------------------------------------------------------- the server
@@ -739,6 +804,30 @@ async function selftest(base) {
   const again = await realFetch(base + '/api/admin/import', { method: 'POST', headers: admin, body: JSON.stringify({ members: [{ passkit_member_id: 'M1000000000', full_name: 'Imported Person', email: 'imported@example.com', points: 2 }] }) });
   const againBody = await again.json();
   check('re-importing updates rather than duplicates', again.status === 200 && againBody.updated === 1 && againBody.created === 0 && imported.points === 2, JSON.stringify(againBody));
+
+  console.log('\n  The owner\'s dashboard: a points change goes through the scanner');
+  // api/dashboard.js calls api/loyalty.js in-process behind a fake `res`. The
+  // unit tests drive that join with fetch stubbed; this drives it over HTTP,
+  // through the dev server's routing, against the same mock as the till.
+  const dash = async (payload, cookie) => {
+    const r = await realFetch(base + '/api/dashboard', { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(payload) });
+    return { status: r.status, body: await r.json(), cookie: String(r.headers.get('set-cookie') || '').split(';')[0] };
+  };
+  const signedOut = await dash({ action: 'adjust', id: native.id, delta: 1 });
+  check('a points change without signing in is refused', signedOut.status === 401, 'HTTP ' + signedOut.status);
+  const login = await dash({ action: 'login', pin: process.env.DASHBOARD_PIN });
+  check('the owner signs in with the PIN', login.status === 200 && login.cookie.startsWith('dash_session='), 'HTTP ' + login.status);
+  const nativeBefore = native.points;
+  const dn = await dash({ action: 'adjust', id: native.id, delta: 2 }, login.cookie);
+  const dnRow = LEDGER.find((r) => r.member_id === native.id && String(r.external_id || '').startsWith('scan:dash-'));
+  check('a change on our own card lands on our row, as a dashboard row in the history',
+    dn.status === 200 && dn.body.points === nativeBefore + 2 && native.points === nativeBefore + 2 && Boolean(dnRow) && dnRow.action === 'add',
+    `HTTP ${dn.status} ${JSON.stringify(dn.body)} row=${JSON.stringify(dnRow)}`);
+  const dp = await dash({ action: 'adjust', id: imported.id, delta: 1 }, login.cookie);
+  await new Promise((r) => setTimeout(r, 50));
+  check('a PassKit card is changed in PassKit and our copy follows',
+    dp.status === 200 && MEMBERS.M1000000000 && dp.body.points === MEMBERS.M1000000000.points && imported.points === dp.body.points,
+    `HTTP ${dp.status} ${JSON.stringify(dp.body)} passkit=${MEMBERS.M1000000000 && MEMBERS.M1000000000.points} ours=${imported.points}`);
 
   // A whole batch dropping to zero is what a dead points column looks like
   // from the endpoint's side: every value readable, nothing unreadable, and

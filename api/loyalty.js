@@ -16,6 +16,7 @@ const passkit = require('../lib/passkit');
 const ledger = require('../lib/ledger');
 const members = require('../lib/members');
 const nativeScan = require('../lib/native-scan');
+const { db: defaultDb } = require('../lib/db');
 const { after } = require('../lib/after');
 
 const SOURCE_TAG = 'loyalty-scanner';
@@ -42,11 +43,12 @@ function num(value) {
  */
 const readableBalance = members.readAmount;
 
-function settings() {
+/** The scanner's settings. api/dashboard.js reads them too, so a points change there has the till's limit. */
+function settings(env = process.env) {
   return {
-    redeemCost: positiveInt(process.env.LOYALTY_REDEEM_COST, 9),
-    maxPointsPerScan: positiveInt(process.env.LOYALTY_MAX_POINTS_PER_SCAN, 99),
-    idMode: (process.env.PASSKIT_ID_MODE || 'id').toLowerCase(),
+    redeemCost: positiveInt(env.LOYALTY_REDEEM_COST, 9),
+    maxPointsPerScan: positiveInt(env.LOYALTY_MAX_POINTS_PER_SCAN, 99),
+    idMode: (env.PASSKIT_ID_MODE || 'id').toLowerCase(),
   };
 }
 
@@ -296,6 +298,63 @@ function respondThenRecord(res, payload, event, log, alsoAfter) {
   return recorded;
 }
 
+// How long a PassKit scan waits for the retired check below, and no longer.
+const RETIRED_CHECK_MS = 800;
+
+/**
+ * Our row for a PassKit card we have taken out of PassKit, asked BEFORE
+ * PassKit is. A retired card's balance is ours alone, and PassKit cannot be
+ * relied on to refuse it: a soft delete, a delete that did not happen or a
+ * restored record answers 200, takes the stamp ours never sees, and hands
+ * back a figure our stamps have long passed. So the mark decides, not
+ * PassKit's answer.
+ *
+ * Never rejects. null on any doubt (no database, not ours, not retired, an
+ * error, slower than RETIRED_CHECK_MS) and the scan goes to PassKit as before:
+ * retiredMember still answers a PassKit failure from our row, and
+ * mirrorLegacy never writes PassKit's figure over a retired one.
+ */
+function retiredFirst(ref, log) {
+  if (!ref || !ref.id || !defaultDb.enabled()) return Promise.resolve(null);
+  let timer;
+  const read = members.findByPasskitId(ref.id).then(
+    (m) => (m && m.passkit_retired_at ? m : null),
+    (e) => { log({ warn: 'retired_check_failed', message: e.message }); return null; }
+  );
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => { log({ warn: 'retired_check_slow', ms: RETIRED_CHECK_MS }); resolve(null); }, RETIRED_CHECK_MS);
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The member behind a PassKit card that PassKit could not serve, when the
+ * scan may be answered from our own records instead:
+ *  - PassKit says there is no such member (404) and we hold one under that
+ *    PassKit id, or
+ *  - we marked the card as taken out of PassKit (passkit_retired_at), whatever
+ *    PassKit answered. retiredFirst normally serves such a card before
+ *    PassKit is asked; this is the net for when that check could not answer.
+ * Any other PassKit failure for a card PassKit still holds is NOT answered
+ * from our records: PassKit is that card's balance of record, and stamping
+ * our copy while PassKit is merely unwell would split the two.
+ * Never throws: on any doubt the caller falls through to the PassKit error.
+ */
+async function retiredMember(ref, err, log) {
+  try {
+    if (!ref || !ref.id || !defaultDb.enabled()) return null;
+    if (err.status === 401 || err.status === 403) return null;
+    const member = await members.findByPasskitId(ref.id);
+    if (!member) return null;
+    if (!member.passkit_retired_at && err.status !== 404) return null;
+    log({ passkit_retired: true, marked: Boolean(member.passkit_retired_at), passkitStatus: err.status });
+    return member;
+  } catch (e) {
+    log({ warn: 'retired_lookup_failed', message: e.message });
+    return null;
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -325,12 +384,30 @@ module.exports = async function handler(req, res) {
     return send(res, 400, { ok: false, error: 'missing_qr_data', message: 'Scan a customer QR code first.' });
   }
 
+  // Is this a card we have taken out of PassKit? Asked alongside PassKit's
+  // reads, and before its writes (an earn or burn cannot be taken back).
+  const known = ['lookup_customer', 'add_points', 'remove_points', 'redeem_points'].includes(action);
+  const retiredCheck = known ? retiredFirst(ref, log) : Promise.resolve(null);
+  const ours = (member) => {
+    log({ passkit_retired: true, marked: true, askedPassKit: false });
+    return nativeScan.handle(member.id, { action, body, cfg, res, requestId, log });
+  };
+  // A PassKit read started before the answer is in; dropped for a retired card.
+  const readAlongside = () => {
+    const p = passkit.getMember(ref);
+    p.catch(() => {}); // awaited below, or not at all: never an unhandled rejection
+    return p;
+  };
+
   try {
     if (action === 'lookup_customer') {
       // Once we know the programme id (env, or remembered from an earlier
       // scan) the member record and the event log are fetched side by side.
       const eventsEarly = ref.id && cachedProgramId ? fetchEvents(ref.id, cachedProgramId, log) : null;
-      const raw = await passkit.getMember(ref);
+      const rawRead = readAlongside();
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
+      const raw = await rawRead;
       const member = summarizeMember(raw);
       if (raw.programId) cachedProgramId = raw.programId;
       const fetched = eventsEarly ? await eventsEarly : member.id ? await fetchEvents(member.id, raw.programId || cachedProgramId, log) : { events: null };
@@ -369,6 +446,8 @@ module.exports = async function handler(req, res) {
           message: `points must be a whole number between 1 and ${cfg.maxPointsPerScan}.`,
         });
       }
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
       const result = await passkit.earnPoints(ref, points, eventDetails(action, points));
       const balance = num(result.points);
       log({ added: points, points: balance });
@@ -391,7 +470,10 @@ module.exports = async function handler(req, res) {
           message: `points must be a whole number between 1 and ${cfg.maxPointsPerScan}.`,
         });
       }
-      const before = summarizeMember(await passkit.getMember(ref));
+      const beforeRead = readAlongside();
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
+      const before = summarizeMember(await beforeRead);
       if (before.points < points) {
         log({ denied: 'insufficient_points', balance: before.points, remove: points });
         return send(res, 409, {
@@ -417,7 +499,10 @@ module.exports = async function handler(req, res) {
       // The server decides the redemption cost; the client value is only logged.
       const cost = cfg.redeemCost;
       const requested = positiveInt(body.points_to_remove, null);
-      const before = summarizeMember(await passkit.getMember(ref));
+      const beforeRead = readAlongside();
+      const retired = await retiredCheck;
+      if (retired) return ours(retired);
+      const before = summarizeMember(await beforeRead);
       if (before.points < cost) {
         log({ denied: 'insufficient_points', balance: before.points, cost, requested });
         return send(res, 409, {
@@ -448,6 +533,11 @@ module.exports = async function handler(req, res) {
   } catch (err) {
     if (err instanceof passkit.PassKitError) {
       log({ error: 'passkit', status: err.status, message: err.message, path: err.path });
+      // A card we have taken out of PassKit is still in the customer's Wallet
+      // and still shows the same QR. PassKit no longer knows it; our members
+      // table does, with the balance, so the scan is served from there.
+      const retired = await retiredMember(ref, err, log);
+      if (retired) return nativeScan.handle(retired.id, { action, body, cfg, res, requestId, log });
       if (err.status === 404) {
         return send(res, 404, { ok: false, error: 'member_not_found', message: 'No loyalty member matches this QR code.' });
       }
@@ -469,4 +559,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
+module.exports.settings = settings;
 module.exports._internals = { memberRefFromQr, summarizeMember, summarizeHistory, humanizeTier, positiveInt, requestKey, readableBalance };

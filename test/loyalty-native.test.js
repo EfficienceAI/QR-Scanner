@@ -107,3 +107,98 @@ test('a malformed LBM: QR is not a native scan', async () => {
   const r = await invoke({ action: 'lookup_customer', qr_data: 'LBM:not-a-uuid' });
   assert.equal(r.statusCode, 404, 'falls through to PassKit, which does not know it');
 });
+
+// --- cards taken out of PassKit (api/admin/passkit-retire.js) ----------------
+// The card can still be in the customer's Wallet, showing the PassKit id as
+// its QR. PassKit no longer knows it; the scan is answered from our table.
+function passkitAnswers(w, answer) {
+  const inner = global.fetch; const calls = [];
+  global.fetch = async (rawUrl, init = {}) => {
+    const p = new URL(String(rawUrl)).pathname;
+    if (p.startsWith('/members/member')) {
+      calls.push(`${(init.method || 'GET').toUpperCase()} ${p.replace(PK, ':id')}`);
+      const a = answer(p);
+      if (a) return { ok: false, status: a, text: async () => JSON.stringify({ message: 'passkit says ' + a }) };
+    }
+    return inner(rawUrl, init);
+  };
+  return calls;
+}
+
+test('a card deleted in PassKit is served from our records, balance and all', async () => {
+  const w = stubWorld(); w.member.points = 4; delete w.passkit[PK];
+  const calls = passkitAnswers(w, () => null); // the stub's own 404 for a member it does not hold
+  const look = await invoke({ action: 'lookup_customer', qr_data: PK, request_id: 'r1' });
+  assert.equal(look.statusCode, 200);
+  assert.equal(look.body.member.native, true); assert.equal(look.body.points, 4); assert.equal(look.body.member.name, 'Yunus');
+  assert.deepEqual(calls, ['GET /members/member/id/:id']);
+});
+
+test('a card marked as retired is stamped in our records, and PassKit is never written to', async () => {
+  const w = stubWorld(); w.member.points = 4; w.member.passkit_retired_at = '2026-12-01T00:00:00Z'; delete w.passkit[PK];
+  const calls = passkitAnswers(w, (p) => (p.endsWith('/earn') || p.endsWith('/burn') ? 400 : null)); // not a 404: undocumented for a deleted member
+  const add = await invoke({ action: 'add_points', qr_data: PK, points: 5, request_id: 'r2' });
+  assert.deepEqual(add.body, { ok: true, action: 'add_points', added: 5, points: 9 });
+  assert.equal(w.member.points, 9);
+  const redeem = await invoke({ action: 'redeem_points', qr_data: PK, request_id: 'r3' });
+  assert.equal(redeem.statusCode, 200); assert.equal(w.member.points, 0);
+  assert.ok(calls.every((c) => c.startsWith('GET ')), `reads at most, never an earn or a burn: ${JSON.stringify(calls)}`);
+  assert.deepEqual(w.ledger.map((r) => [r.action, r.member_id]), [['add', UUID], ['redeem', UUID]]);
+});
+
+test('a retired card PassKit still answers for keeps our balance: PassKit is not asked to stamp it', async () => {
+  // H1. A soft delete, a delete that did not happen or a restored record
+  // answers 200. Asked first, PassKit took the stamp and its stale 5 was
+  // written over our 12: the customer went from 12 to 6.
+  const w = stubWorld(); w.member.points = 12; w.member.passkit_retired_at = '2026-12-01T00:00:00Z'; w.passkit[PK].points = 5;
+  const calls = passkitAnswers(w, () => null);
+  const look = await invoke({ action: 'lookup_customer', qr_data: PK, request_id: 's1' });
+  assert.deepEqual([look.statusCode, look.body.points, look.body.member.native], [200, 12, true]);
+  const add = await invoke({ action: 'add_points', qr_data: PK, points: 1, request_id: 's2' });
+  assert.deepEqual(add.body, { ok: true, action: 'add_points', added: 1, points: 13 });
+  const take = await invoke({ action: 'remove_points', qr_data: PK, points: 2, request_id: 's3' });
+  assert.deepEqual([take.statusCode, take.body.points], [200, 11]);
+  assert.deepEqual([w.member.points, w.passkit[PK].points], [11, 5]);
+  assert.ok(!calls.some((c) => c.includes('/points/')), `no earn or burn reached PassKit: ${JSON.stringify(calls)}`);
+});
+
+test('the retired check failing does not stop a PassKit scan', async () => {
+  const w = stubWorld();
+  const inner = global.fetch;
+  global.fetch = async (rawUrl, init = {}) => {
+    const u = new URL(String(rawUrl));
+    if (u.pathname === '/rest/v1/members' && u.searchParams.has('passkit_member_id')) return { ok: false, status: 500, text: async () => '{"message":"down"}' };
+    return inner(rawUrl, init);
+  };
+  const add = await invoke({ action: 'add_points', qr_data: PK, points: 1, request_id: 's4' });
+  assert.deepEqual(add.body, { ok: true, action: 'add_points', added: 1, points: 6 }, 'PassKit answers, as it did before the check existed');
+});
+
+test('a slow members database holds a PassKit scan up by the check\'s deadline and no more', async () => {
+  const w = stubWorld();
+  const inner = global.fetch;
+  global.fetch = async (rawUrl, init = {}) => {
+    const u = new URL(String(rawUrl));
+    if (u.pathname === '/rest/v1/members' && u.searchParams.has('passkit_member_id') && (init.method || 'GET') === 'GET') await new Promise((r) => setTimeout(r, 1500));
+    return inner(rawUrl, init);
+  };
+  const t0 = Date.now();
+  const look = await invoke({ action: 'lookup_customer', qr_data: PK, request_id: 's5' });
+  const ms = Date.now() - t0;
+  assert.deepEqual([look.statusCode, look.body.points], [200, 5], 'answered by PassKit');
+  assert.ok(ms < 1300, `waited ${ms} ms, the deadline is 800`);
+});
+
+test('PassKit being unwell is not a reason to stamp our copy of a card PassKit still holds', async () => {
+  const w = stubWorld(); w.member.points = 4;
+  passkitAnswers(w, () => 500);
+  const add = await invoke({ action: 'add_points', qr_data: PK, points: 1, request_id: 'r4' });
+  assert.equal(add.statusCode, 502); assert.equal(add.body.error, 'passkit_error');
+  assert.equal(w.member.points, 4); assert.equal(w.passkit[PK].points, 5); assert.equal(w.ledger.length, 0);
+});
+
+test('a QR neither PassKit nor we know is still "no loyalty member"', async () => {
+  stubWorld();
+  const r = await invoke({ action: 'lookup_customer', qr_data: 'ZZdm9KIQ7haLWTVgchJPZZ', request_id: 'r5' });
+  assert.equal(r.statusCode, 404); assert.equal(r.body.error, 'member_not_found');
+});
