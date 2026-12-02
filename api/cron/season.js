@@ -24,6 +24,14 @@
  * for the next run, and a card already refreshed is never pushed twice.
  * Customers without a card on a phone are skipped: there is nothing to tell.
  *
+ * The card is marked changed before the push (the phone asks "what changed"
+ * when pushed, so it must already be), which made a failed push final: the
+ * card was no longer stale and no later run tried it again. A card whose push
+ * every device refused is put back (pass_updated_at as it was), so the next
+ * run retries it. The last run of the night (05:55 UTC, vercel.json) logs an
+ * error if any card is still waiting, since nothing else will reach it until
+ * someone runs ?force=1.
+ *
  * ?force=1 with the admin secret (x-admin-secret) treats today as a change
  * day: the hand-run for a theme changed by env var, or a missed day.
  */
@@ -37,6 +45,9 @@ const passLib = require('../../lib/pass');
 const { db: defaultDb } = require('../../lib/db');
 
 const BUDGET_MS = 40000;          // the function may run 60 s; stop taking new cards well before
+// Minutes past midnight UTC of the last run in vercel.json's schedule
+// ("10,25,40,55 0-5"); test/cron-season.test.js fails if the two part.
+const LAST_RUN_UTC_MIN = 5 * 60 + 55;
 const TZ = 'Europe/London';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const enc = encodeURIComponent;
@@ -104,6 +115,18 @@ async function staleCardHolders(since, { db = defaultDb } = {}) {
   return [...byserial.values()].sort((a, b) => (a.pass_serial < b.pass_serial ? -1 : 1));
 }
 
+/**
+ * Put a card back among the stale ones: pass_updated_at as it was before this
+ * run touched it. Only while it is still our touch -- a scan in between sets
+ * pass_updated_at too, and undoing that would hide a new balance from the
+ * phone. Answers whether the card was put back.
+ */
+async function untouchPass(row, previous, { db = defaultDb } = {}) {
+  if (!row || !row.pass_serial || !row.pass_updated_at) return false;
+  const rows = await db.update('members', `pass_serial=eq.${enc(row.pass_serial)}&pass_updated_at=eq.${enc(row.pass_updated_at)}`, { pass_updated_at: previous || null });
+  return Array.isArray(rows) ? rows.length > 0 : Boolean(rows);
+}
+
 function createHandler(deps = {}) {
   const db = deps.db || defaultDb;
   return async function handler(req, res) {
@@ -143,18 +166,32 @@ function createHandler(deps = {}) {
       const touch = deps.touchPass || members.touchPass;
       const push = deps.pushPassUpdate || apns.pushPassUpdate;
       const syncGoogle = deps.syncGoogle || gwallet.syncAfterChange;
-      const totals = { refreshed: 0, sent: 0, failed: 0, google: 0 };
+      const untouch = deps.untouchPass || untouchPass;
+      const totals = { refreshed: 0, sent: 0, failed: 0, google: 0, retrying: 0 };
       for (const m of stale) {
         if (clock() - started > BUDGET_MS) break;
         const row = await touch(m.pass_serial, { ...deps, db });
         if (!row) continue;
         const summary = await push(m.pass_serial, { ...deps, db, log });
         const google = await syncGoogle(row, { ...deps, db, log });
-        totals.refreshed += 1; totals.sent += summary.sent || 0; totals.failed += summary.failed || 0; if (google) totals.google += 1;
+        totals.sent += summary.sent || 0; totals.failed += summary.failed || 0; if (google) totals.google += 1;
+        // Every device refused it: the phone still shows the old artwork.
+        if (!summary.sent && summary.failed > 0) {
+          let back = false;
+          try { back = await untouch(row, m.pass_updated_at, { ...deps, db }); } catch (err) { log({ warn: 'untouch_failed', serial: m.pass_serial, message: err.message }); }
+          if (back) { totals.retrying += 1; continue; }
+        }
+        totals.refreshed += 1;
       }
       const left = stale.length - totals.refreshed;
       log({ event: 'refreshed', theme: change.theme, was: change.was, ...totals, left, classSynced, forced: force });
-      return send(res, 200, { ok: true, changeDay: true, theme: change.theme, was: change.was, ...totals, left, classSynced });
+      const reply = { ok: true, changeDay: true, theme: change.theme, was: change.was, ...totals, left, classSynced };
+      if (left > 0 && now.getUTCHours() * 60 + now.getUTCMinutes() >= LAST_RUN_UTC_MIN) {
+        // No scheduled run follows this one tonight: say so where a failure is seen.
+        console.error(JSON.stringify({ src: 'cron-season', event: 'cards_still_waiting', theme: change.theme, left, retrying: totals.retrying, message: 'Cards still show the old artwork after the last run. Run /api/cron/season?force=1 with the admin secret.' }));
+        reply.warning = 'cards_still_waiting';
+      }
+      return send(res, 200, reply);
     } catch (err) {
       log({ event: 'failed', status: err.status, message: err.message });
       return send(res, err.status === 0 ? 503 : 502, { ok: false, error: 'db_error', message: err.message });
@@ -164,4 +201,4 @@ function createHandler(deps = {}) {
 
 module.exports = createHandler();
 module.exports.createHandler = createHandler;
-module.exports._internals = { shopMidnight, themeChange, bearerOk, staleCardHolders, BUDGET_MS };
+module.exports._internals = { shopMidnight, themeChange, bearerOk, staleCardHolders, untouchPass, BUDGET_MS, LAST_RUN_UTC_MIN };

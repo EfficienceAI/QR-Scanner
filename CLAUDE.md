@@ -316,6 +316,12 @@ ordinary day it answers at once without reading the database. On the first
 day of a different theme it refreshes the card holders whose pass has not
 changed since the shop's midnight, as many as fit in 40 seconds a run; "not
 changed since midnight" is the cursor, so a short or repeated run is harmless.
+A card is marked changed before it is pushed, so a card whose push every
+device refused is put back (its old `pass_updated_at`, and only if nothing
+has changed it since) for the next run to retry. The 05:55 run logs
+`cards_still_waiting` as an error if anything is left; after it, only a
+hand-run reaches them. `LAST_RUN_UTC_MIN` in the handler is that 05:55, and
+the suite compares it with `vercel.json`.
 
 It needs `CRON_SECRET` in the Vercel project (Vercel sends it as the bearer
 token); without it every call is refused. `?force=1` with `x-admin-secret` is
