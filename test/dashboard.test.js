@@ -166,6 +166,94 @@ test('a card taken out of PassKit is changed on our own records, and PassKit is 
   assert.deepEqual([r.status, r.body.points, sent], [200, 4, [`LBM:${uuid(2)}`]]);
 });
 
+// --- the real scanner behind the dashboard -----------------------------------
+// Every other test here hands the dashboard a stand-in scanner. These leave it
+// out, so api/loyalty.js and lib/native-scan.js run for real behind
+// callScanner's fake `res`, with only fetch stubbed (PostgREST and PassKit) as
+// in test/loyalty-native.test.js. A change to the scanner that the in-process
+// call cannot follow breaks every dashboard points change and nothing at the
+// till; this is where that shows.
+const REAL_PK = '16dm9KIQ7haLWTVgchJPHI';
+function realScannerWorld({ ours, theirs = null, linked = true, retired = false }) {
+  Object.assign(process.env, { PASSKIT_API_KEY: 'k', PASSKIT_API_SECRET: 's', SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_KEY: 'service' });
+  const member = {
+    id: uuid(7), full_name: 'Real Chain', points: ours, status: 'active', source: linked ? 'passkit-import' : 'join',
+    pass_serial: linked ? REAL_PK : 'LBM-REAL000007', passkit_member_id: linked ? REAL_PK : null,
+    passkit_retired_at: retired ? '2026-12-01T00:00:00Z' : null, created_at: '2026-10-09T15:12:36Z',
+  };
+  const pk = theirs === null ? null : { id: REAL_PK, programId: 'P', points: theirs, person: { forename: 'Real' } };
+  const ledger = []; const passkitCalls = [];
+  const json = (status, b) => ({ ok: status < 400, status, text: async () => (typeof b === 'string' ? b : JSON.stringify(b)) });
+  global.fetch = async (rawUrl, init = {}) => {
+    const url = new URL(String(rawUrl)); const p = url.pathname; const method = (init.method || 'GET').toUpperCase();
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (p === '/rest/v1/members' && method === 'GET') {
+      const q = url.searchParams;
+      const hit = q.get('id') === `eq.${member.id}` || (member.passkit_member_id && q.get('passkit_member_id') === `eq.${member.passkit_member_id}`);
+      return json(200, hit ? [{ ...member }] : []);
+    }
+    if (p === '/rest/v1/members' && method === 'PATCH') { Object.assign(member, body); return json(200, [{ ...member }]); }
+    if (p === '/rest/v1/rpc/adjust_member_points') { member.points += body.p_delta; return json(200, [{ points: member.points }]); }
+    if (p === '/rest/v1/scan_events') { if (method === 'POST') ledger.push(...[].concat(body)); return method === 'GET' ? json(200, []) : json(201, ''); }
+    if (p === '/rest/v1/pass_registrations') return json(200, []);
+    if (p.startsWith('/members/')) {
+      passkitCalls.push(`${method} ${p.replace(REAL_PK, ':id')}`);
+      if (!pk) return json(404, { message: 'no member record found' });
+      if (p.startsWith('/members/member/id/')) return json(200, pk);
+      if (p === '/members/member/points/earn') { pk.points += body.points; return json(200, { id: pk.id, points: pk.points }); }
+      if (p === '/members/member/points/burn') { pk.points -= body.points; return json(200, { id: pk.id, points: pk.points }); }
+    }
+    return json(404, { message: 'no route ' + p });
+  };
+  const h = createHandler({
+    env: { ...ENV, PASSKIT_API_KEY: 'k', PASSKIT_API_SECRET: 's' },
+    db: { enabled: () => true },
+    getById: async (id) => (id === member.id ? { ...member } : null),
+    registrationsForSerial: async () => [],
+  });
+  const adjust = async (delta) => call(h, { method: 'POST', cookie: await signedIn(h), body: { action: 'adjust', id: member.id, delta } });
+  return { member, pk, ledger, passkitCalls, adjust };
+}
+
+test('the real scanner: a change on our own card lands on our row, as one dashboard row in the history', async () => {
+  const w = realScannerWorld({ ours: 3, linked: false });
+  const r = await w.adjust(2);
+  assert.deepEqual([r.status, r.body.points, w.member.points], [200, 5, 5]);
+  assert.deepEqual(w.passkitCalls, []);
+  assert.deepEqual(w.ledger.map((x) => [x.action, x.member_id, x.points]), [['add', w.member.id, 2]]);
+  assert.match(w.ledger[0].external_id, /^scan:dash-/, 'the request id is what marks it as a dashboard change');
+  assert.equal(data.origin(w.ledger[0]), 'dashboard');
+});
+
+test('the real scanner: a PassKit card is changed in PassKit and our copy follows', async () => {
+  const w = realScannerWorld({ ours: 4, theirs: 5 });
+  let r = await w.adjust(1);
+  assert.deepEqual([r.status, r.body.points, w.pk.points, w.member.points], [200, 6, 6, 6], 'PassKit answered, and the mirror set our row to it');
+  r = await w.adjust(-2);
+  assert.deepEqual([r.status, r.body.points, w.pk.points, w.member.points], [200, 4, 4, 4]);
+  assert.deepEqual(w.passkitCalls, ['PUT /members/member/points/earn', 'GET /members/member/id/:id', 'PUT /members/member/points/burn']);
+  assert.deepEqual(w.ledger.map((x) => [x.action, x.member_id]), [['add', REAL_PK], ['remove', REAL_PK]]);
+});
+
+test('the real scanner: a retired card keeps our balance though PassKit still answers with less, and PassKit is not asked', async () => {
+  // H1 end to end: this was 12 -> 6, PassKit's stale figure written over ours.
+  const w = realScannerWorld({ ours: 12, theirs: 5, retired: true });
+  const r = await w.adjust(1);
+  assert.deepEqual([r.status, r.body.points, w.member.points, w.pk.points], [200, 13, 13, 5]);
+  assert.deepEqual(w.passkitCalls, [], 'no change and no write-back for a card that is out of PassKit');
+});
+
+test('the real scanner: a customer PassKit no longer knows is changed on our row, by the scanner itself', async () => {
+  const w = realScannerWorld({ ours: 12, theirs: null });
+  const r = await w.adjust(1);
+  assert.deepEqual([r.status, r.body.points, w.member.points], [200, 13, 13]);
+  // The scanner's earn, refused with a 404; then the write-back, which still
+  // follows an unmarked row's PassKit id and fails quietly after the reply.
+  // No third call: the dashboard does not try again on its own.
+  assert.deepEqual(w.passkitCalls, ['PUT /members/member/points/earn', 'PUT /members/member/points/earn']);
+  assert.deepEqual(w.ledger.map((x) => [x.action, x.member_id]), [['add', w.member.id]]);
+});
+
 test('a refused change says why in plain words, and never repeats a supplier error', async () => {
   let reply = { status: 409, body: { ok: false, error: 'insufficient_points', message: 'Customer has 3 points, cannot remove 5.', points: 3 } };
   const scanner = async (req, res) => { res.statusCode = reply.status; res.end(JSON.stringify(reply.body)); };

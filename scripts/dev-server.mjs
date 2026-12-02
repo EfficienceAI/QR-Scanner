@@ -800,6 +800,30 @@ async function selftest(base) {
   const againBody = await again.json();
   check('re-importing updates rather than duplicates', again.status === 200 && againBody.updated === 1 && againBody.created === 0 && imported.points === 2, JSON.stringify(againBody));
 
+  console.log('\n  The owner\'s dashboard: a points change goes through the scanner');
+  // api/dashboard.js calls api/loyalty.js in-process behind a fake `res`. The
+  // unit tests drive that join with fetch stubbed; this drives it over HTTP,
+  // through the dev server's routing, against the same mock as the till.
+  const dash = async (payload, cookie) => {
+    const r = await realFetch(base + '/api/dashboard', { method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(payload) });
+    return { status: r.status, body: await r.json(), cookie: String(r.headers.get('set-cookie') || '').split(';')[0] };
+  };
+  const signedOut = await dash({ action: 'adjust', id: native.id, delta: 1 });
+  check('a points change without signing in is refused', signedOut.status === 401, 'HTTP ' + signedOut.status);
+  const login = await dash({ action: 'login', pin: process.env.DASHBOARD_PIN });
+  check('the owner signs in with the PIN', login.status === 200 && login.cookie.startsWith('dash_session='), 'HTTP ' + login.status);
+  const nativeBefore = native.points;
+  const dn = await dash({ action: 'adjust', id: native.id, delta: 2 }, login.cookie);
+  const dnRow = LEDGER.find((r) => r.member_id === native.id && String(r.external_id || '').startsWith('scan:dash-'));
+  check('a change on our own card lands on our row, as a dashboard row in the history',
+    dn.status === 200 && dn.body.points === nativeBefore + 2 && native.points === nativeBefore + 2 && Boolean(dnRow) && dnRow.action === 'add',
+    `HTTP ${dn.status} ${JSON.stringify(dn.body)} row=${JSON.stringify(dnRow)}`);
+  const dp = await dash({ action: 'adjust', id: imported.id, delta: 1 }, login.cookie);
+  await new Promise((r) => setTimeout(r, 50));
+  check('a PassKit card is changed in PassKit and our copy follows',
+    dp.status === 200 && MEMBERS.M1000000000 && dp.body.points === MEMBERS.M1000000000.points && imported.points === dp.body.points,
+    `HTTP ${dp.status} ${JSON.stringify(dp.body)} passkit=${MEMBERS.M1000000000 && MEMBERS.M1000000000.points} ours=${imported.points}`);
+
   // A whole batch dropping to zero is what a dead points column looks like
   // from the endpoint's side: every value readable, nothing unreadable, and
   // the summary would otherwise say `updated: 30`.
