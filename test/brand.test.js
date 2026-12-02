@@ -100,7 +100,8 @@ test('BRAND=bistro804 in a fresh process: its card, first and last name, UK numb
   assert.equal(out.cost, 10);
   assert.match(out.how, /10 points earn a free drink/);
   assert.equal(out.table, '/bistro804_members');
-  assert.deepEqual(out.themes, ['default']);
+  // 2 Dec 2026: the winter banner (the logo in a Christmas hat) is Bistro's first seasonal artwork
+  assert.deepEqual(out.themes, ['default', 'christmas']);
 });
 
 test('seasons: a cafe lists its own dates, and a season with no artwork yet is skipped', () => {
