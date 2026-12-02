@@ -61,6 +61,8 @@ Three systems hold data:
 | `api/admin/points.js` | Staff correction of a native member's balance (atomic RPC) |
 | `api/admin/member.js` | Looks a native member up for staff, including their pass link |
 | `api/admin/refresh.js` | Re-pushes passes after an artwork or theme change |
+| `api/admin/passkit-retire.js` | Takes cards out of PassKit, keeping the customer and their points here (see "Cards taken out of PassKit") |
+| `api/cron/season.js` | The season nudge: tells cards already in a Wallet to re-download on the day the artwork changes (Vercel Cron) |
 | `api/dashboard.js` | The owner's dashboard API: sign-in, customers, history, trends, and a points change (see "The owner's dashboard") |
 | `public/dashboard/index.html` | The owner's dashboard page: one file, no framework, text through `textContent` only |
 | `lib/dashboard-auth.js` | The dashboard's PIN sign-in, session cookie and wrong-PIN brake |
@@ -88,13 +90,14 @@ Three systems hold data:
 | `lib/wallet.js` | Shared helpers for the web service routes (ApplePass auth) |
 | `pass-template/` | Pass artwork, generated from `pass-art/` by `scripts/build-pass-art.py` |
 | `scripts/import-passkit.mjs` | Feeds `api/admin/import.js` from PassKit's CSV export |
+| `scripts/retire-passkit.mjs` | Feeds `api/admin/passkit-retire.js` a list of PassKit ids, 25 at a time; a dry run unless `--apply` |
 | `scripts/audit-check.mjs` | `npm audit` against the assessed advisories, with the reason and review date for each |
 | `scripts/selfsigned-cert.js` | A throwaway certificate, so the pass suite and the dev server can sign without the real one |
 | `certs/AppleWWDRCAG4.pem` | Apple's public WWDR intermediate, needed to sign passes |
 | `docs/NATIVE-PASSES.md` | Setup guide and the list of placeholders for the native pass system |
-| `supabase/migrations/*.sql` | Table, indexes, RLS and the two RPCs the stats read |
+| `supabase/migrations/*.sql` | Table, indexes, RLS and the two RPCs the stats read; `010` adds `members.passkit_retired_at` |
 | `test/*.test.js` | `node --test`, no test framework |
-| `vercel.json` | `outputDirectory: public`, an **empty** `buildCommand` (which also suppresses framework detection), 60s `maxDuration` for the backfill, the import and the scanner, `includeFiles` so the pass routes get the template and the certificates, the host-scoped redirect of `/` to `/join/`, and the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`. The dev server reads this file, so `npm run verify` covers them |
+| `vercel.json` | `outputDirectory: public`, an **empty** `buildCommand` (which also suppresses framework detection), 60s `maxDuration` for the backfill, the import, the retire action, the scanner, the dashboard, the pass routes and the cron, `includeFiles` so the pass routes get the template and the certificates, the host-scoped redirect of `/` to `/join/`, the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`, and `crons`, the season nudge's timer. The dev server reads this file, so `npm run verify` covers the redirects and the rewrite; it ignores `crons`, which only Vercel runs (`test/cron-season.test.js` checks the entry) |
 
 ## Rules that are easy to break
 
@@ -122,7 +125,10 @@ Three systems hold data:
   passcode here without being asked. `/api/admin/*` is the exception: every
   one of those endpoints is gated on `ADMIN_SECRET` through
   `lib/auth.js`'s `requireAdmin`, which also throttles guesses. They move
-  balances and expose pass links, so keep them that way.
+  balances and expose pass links, so keep them that way. Two more routes are
+  gated, each its own way: `/api/dashboard` on the owner's PIN and a session
+  cookie (see "The owner's dashboard"), and `/api/cron/*` on Vercel Cron's
+  `CRON_SECRET` bearer, with `?force=1` taking `ADMIN_SECRET` instead.
 - **The native pass path is live.** `api/loyalty.js` routes a `LBM:<uuid>` QR
   to `lib/native-scan.js`, which answers from the `members` table and never
   calls PassKit. Both systems run at once during the overlap and mirror in
@@ -336,3 +342,9 @@ the suite compares it with `vercel.json`.
 It needs `CRON_SECRET` in the Vercel project (Vercel sends it as the bearer
 token); without it every call is refused. `?force=1` with `x-admin-secret` is
 the hand-run. A new season added to `resolveTheme` needs nothing here.
+
+Twenty-four runs a night needs a paid Vercel plan: Hobby allows a cron job
+once a day. The team that owns `lbm-loyalty` (EfficeicnAI's projects) is on
+Pro, read from the Vercel API on 2026-12-02. A cafe deployed from this
+repository to a Hobby team needs the schedule cut to one run first, and the
+suite's check on `vercel.json` changed with it.
