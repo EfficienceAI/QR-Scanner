@@ -19,7 +19,7 @@ function world() {
   const byId = (id) => Object.values(ours).find((x) => x.id === id);
   const deps = {
     env: { ADMIN_SECRET: 's3cret' },
-    db: { enabled: () => true },
+    db: { enabled: () => true, select: async () => [] },
     members: {
       readAmount: realMembers.readAmount,
       findByPasskitId: async (id) => ours[id] || null,
@@ -100,5 +100,23 @@ test('passkit-retire: a delete PassKit answers but does not carry out stops the 
     assert.equal(r.body.results[0].reason, after === 'still there' ? 'still_in_passkit' : undefined, after);
     assert.deepEqual(w.calls, [['delete', 'PKAAAAAAAAAA2']], `${after}: not marked, and the next card is not tried`);
     assert.equal(w.ours.PKAAAAAAAAAA2.passkit_retired_at, undefined);
+  }
+});
+
+test('passkit-retire: without migration 010 an apply is refused before any card is deleted', async () => {
+  // The mark is written after the delete: without the column the first card
+  // was gone from PassKit before PostgREST refused to mark it.
+  const { DbError } = require('../lib/db');
+  for (const [status, error] of [[400, 'migration_missing'], [0, 'db_error']]) {
+    const w = world();
+    w.deps.db.select = async () => { throw new DbError(status, 'column members.passkit_retired_at does not exist'); };
+    const h = createHandler(w.deps);
+    let r = res();
+    await h({ method: 'POST', headers: H, body: { ids: ['PKAAAAAAAAAA1'], apply: true } }, r);
+    assert.deepEqual([r.statusCode, r.body.error], [503, error]);
+    assert.deepEqual(w.calls, [], 'nothing deleted, nothing written');
+    r = res();
+    await h({ method: 'POST', headers: H, body: { ids: ['PKAAAAAAAAAA1'] } }, r);
+    assert.equal(r.statusCode, 200, 'a dry run still reads and reports');
   }
 });

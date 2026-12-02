@@ -304,7 +304,8 @@ still holds is NOT served from our copy.
 Not yet proven against PassKit itself: the delete route in `lib/passkit.js`
 (`deleteMember`), and what PassKit does to the card on the phone. Run one
 spare card with `--apply --limit 1` before any batch. Migration 010 must be
-applied before the first `--apply`.
+applied before the first `--apply`; without it the endpoint refuses an apply
+(`migration_missing`) before deleting anything.
 
 ## The season nudge (api/cron/season.js)
 

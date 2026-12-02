@@ -79,6 +79,24 @@ function createHandler(deps = {}) {
     const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map((x) => String(x || '').trim()).filter(Boolean))] : [];
     if (!ids.length || ids.length > MAX_IDS) return send(res, 400, { ok: false, error: 'invalid', message: `Send { ids: [...] } with 1 to ${MAX_IDS} PassKit member ids.` });
 
+    // The mark is written after the delete, so without migration 010 the first
+    // card would be gone from PassKit before the missing column was found.
+    // One read of the column first costs nothing and deletes nothing.
+    if (apply) {
+      try {
+        await db.select('members', 'select=passkit_retired_at&limit=1');
+      } catch (err) {
+        const missing = err.status === 400;
+        return send(res, 503, {
+          ok: false,
+          error: missing ? 'migration_missing' : 'db_error',
+          message: missing
+            ? 'members.passkit_retired_at is missing: apply supabase/migrations/010_passkit_retired.sql first. Nothing was changed.'
+            : 'The members database did not answer. Nothing was changed.',
+        });
+      }
+    }
+
     const log = (f) => console.log(JSON.stringify({ src: 'passkit-retire', apply, ...f }));
     const results = [];
     let stopped = null;
