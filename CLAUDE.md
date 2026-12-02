@@ -61,6 +61,10 @@ Three systems hold data:
 | `api/admin/points.js` | Staff correction of a native member's balance (atomic RPC) |
 | `api/admin/member.js` | Looks a native member up for staff, including their pass link |
 | `api/admin/refresh.js` | Re-pushes passes after an artwork or theme change |
+| `api/dashboard.js` | The owner's dashboard API: sign-in, customers, history, trends, and a points change (see "The owner's dashboard") |
+| `public/dashboard/index.html` | The owner's dashboard page: one file, no framework, text through `textContent` only |
+| `lib/dashboard-auth.js` | The dashboard's PIN sign-in, session cookie and wrong-PIN brake |
+| `lib/dashboard-data.js` | What the dashboard reads: the members copy, the lists, the trends, the history |
 | `api/gwallet/[serial].js` | The Google Wallet "save" link for a member |
 | `api/u/[pid].js` | `/u/:pid`, the link on the back of the old PassKit pass: one tap from the old card to the new one |
 | `lib/passkit.js` | PassKit Membership REST client (JWT signed per request) |
@@ -184,6 +188,56 @@ Three systems hold data:
 - **Amounts that cannot be read are `null`, not `0`.** The backfill parses
   free text written by a system we no longer run; a zero would look like a
   real visit worth nothing.
+
+## The owner's dashboard
+
+`/dashboard/` is for the cafe's owner, not the till: their customers and
+balances, the points history, new sign-ups, free drinks redeemed, trends over
+7 / 30 / 90 days and 12 months, and adding or taking off a customer's points.
+The scanner page only links to it.
+
+- **It is the one page here that signs in.** The scanner stays open (see
+  "The API is deliberately open"); the dashboard lists every customer's name,
+  email and mobile and can move any balance, so it wants `DASHBOARD_PIN`, set
+  per deployment (each cafe its own). No PIN, or one under eight characters,
+  and every dashboard call answers 503: it is off, not open. Eight is not
+  taste: the wrong-PIN brake in `lib/dashboard-auth.js` is per instance, like
+  the admin gate's. Five wrong PINs from one address, or forty from everyone,
+  close sign-in on that instance for fifteen minutes. The second number means
+  somebody can keep the owner from signing in by guessing on purpose; that is
+  the price of a PIN that cannot be guessed from many addresses, and a session
+  already open (twelve hours) is not affected.
+- **The session is a cookie** (`HttpOnly`, `Secure`, `SameSite=Strict`, path
+  `/api/dashboard`), signed with a key made from the PIN and `ADMIN_SECRET`.
+  Changing the PIN signs everyone out. A POST must be JSON.
+- **A points change never writes a balance itself.** `api/dashboard.js` calls
+  the scanner's own handler (`api/loyalty.js`) in-process as an `add_points`
+  or `remove_points`, so every rule above still holds and the change is one
+  row in `scan_events`. Its request id starts `dash-`, which is the only thing
+  that tells a dashboard change from a till one (`origin()` in
+  `lib/dashboard-data.js`); there is no new column and no migration.
+- **Which system a change goes to** is decided by the card the customer
+  carries, because here there is no QR to decide it: imported from PassKit
+  with none of our cards on a phone (no row in `pass_registrations`, no
+  `gwallet_object_id`) means PassKit, then the mirror; everyone else means our
+  row, then the write-back. Do not send an upgraded customer down the PassKit
+  path: `mirrorLegacy` is an absolute set, and PassKit's balance is only a
+  copy for them. A 404 from PassKit falls back to our row.
+- **A change counts as a stamp.** It is an `add` in the ledger, so it is in
+  "Stamps given" and it moves the customer's last-visit date, exactly as a
+  stamp at the till does.
+- **The customer list is a copy, up to a minute old.** `loadMembers` walks
+  `members` once (keyset, 1,000 a page, eleven columns, never a token) and
+  keeps it for sixty seconds per instance; search, sorting, totals and the
+  sign-up trend are JavaScript over that copy, so there is no SQL to add in
+  each cafe's database. For a customer still on a PassKit card the balance
+  shown is our mirror of PassKit's, as of their last scan. Past a few tens of
+  thousands of customers this wants a database function instead.
+- **An imported customer has no join date.** Their `created_at` is the day of
+  the import, so they are never counted as a sign-up and the page says
+  "Earlier card".
+- `node scripts/dev-server.mjs --mock --demo` adds a few hundred invented
+  customers so the page has something to show; the PIN is in that file.
 
 ## Key functions (public/index.html)
 
