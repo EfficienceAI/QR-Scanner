@@ -641,6 +641,12 @@
   // ---------- history
   var WHAT = { add: 'Stamp added', redeem: 'Free drink redeemed', remove: 'Points taken off' };
   function what(action, points) { return action === 'add' && points > 1 ? 'Points added' : (WHAT[action] || action); }
+  // The amount with its sign, or "not recorded": the old card system's notes did not always say how many, and that is null, never 0.
+  function amt(action, points) {
+    if (points === null || points === undefined) return { cls: 'muted', text: 'not recorded' };
+    var add = action === 'add';
+    return { cls: 'num ' + (add ? 'plus' : 'minus'), text: (add ? '+' : '−') + n0(points) };
+  }
   var WHERE = { till: 'At the till', dashboard: 'On this dashboard', old: 'Old card system' };
   $('histChips').addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b) return;
@@ -653,12 +659,12 @@
     api('GET', '?view=history&type=' + state.hist.type + '&page=' + state.hist.page).then(function (j) {
       var body = $('histBody'); if (reset) clear(body);
       j.rows.forEach(function (r) {
-        var add = r.action === 'add';
+        var a = amt(r.action, r.points);
         body.appendChild(el('tr', null, [
           el('td', { 'class': 'muted', text: when(r.at) }),
           el('td', null, [who(r)]),
           el('td', { text: what(r.action, r.points) }),
-          el('td', { 'class': 'r num ' + (add ? 'plus' : 'minus'), text: (add ? '+' : '−') + n0(r.points) }),
+          el('td', { 'class': 'r ' + a.cls, text: a.text }),
           el('td', { 'class': 'hide-s muted', text: WHERE[r.origin] || '' })
         ]));
       });
@@ -695,8 +701,8 @@
     if (hist === null) ul.appendChild(el('li', { 'class': 'muted', text: 'History is not available right now.' }));
     else if (!hist.length) ul.appendChild(el('li', { 'class': 'muted', text: 'Nothing recorded yet.' }));
     else hist.forEach(function (h) {
-      var add = h.action === 'add';
-      ul.appendChild(el('li', null, [el('span', null, [el('span', { text: what(h.action, h.points) }), el('span', { 'class': 'muted', text: '  ' + when(h.at) })]), el('span', { 'class': 'num ' + (add ? 'plus' : 'minus'), text: (add ? '+' : '−') + n0(h.points) })]));
+      var a = amt(h.action, h.points);
+      ul.appendChild(el('li', null, [el('span', null, [el('span', { text: what(h.action, h.points) }), el('span', { 'class': 'muted', text: '  ' + when(h.at) })]), el('span', { 'class': a.cls, text: a.text })]));
     });
   }
   function setPoints(p) {

@@ -182,6 +182,11 @@ function seedDemo() {
         m.points -= 9;
       }
     }
+    // The old card system's notes did not always say how many; the backfill
+    // stores those as null, and the dashboard says "not recorded".
+    if (imported && i % 12 === 0) {
+      LEDGER.push({ action: 'add', points: null, member_id: m.id, occurred_at: new Date(now - (40 + (i % 9)) * day).toISOString(), source: 'passkit-backfill', external_id: `demo-old:${i}` });
+    }
     NATIVE.push(m);
   }
 }

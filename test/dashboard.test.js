@@ -346,6 +346,19 @@ test('history: names by either id, where a change was made, lookups never listed
   assert.ok(asked[1].includes('offset=20'));
 });
 
+test('history: an amount the old system did not give us is null, not 0, in both lists', async () => {
+  // The backfill stores an unparseable note as points null. Number(null) || 0
+  // put "Stamp added +0" and "Free drink redeemed -0" in front of the owner.
+  const rows = [
+    { id: 2, action: 'add', points: null, member_id: 'PK2', occurred_at: '2026-08-02T10:00:00Z', source: 'passkit-backfill', external_id: 'ev2' },
+    { id: 1, action: 'redeem', points: 9, member_id: 'PK2', occurred_at: '2026-08-01T10:00:00Z', source: 'passkit-backfill', external_id: 'ev1' },
+  ];
+  const h = await data.history(MEMBERS, { rest: async () => rows });
+  assert.deepEqual(h.rows.map((r) => [r.action, r.points, r.origin]), [['add', null, 'old'], ['redeem', 9, 'old']]);
+  const mine = await data.customerHistory(MEMBERS[1], { listMemberEvents: async () => [{ action: 'redeem', points: null, occurred_at: '2026-08-02T10:00:00Z' }, { action: 'add', points: 0, occurred_at: '2026-08-01T10:00:00Z' }] });
+  assert.deepEqual(mine.map((r) => r.points), [null, 0], 'a real 0 is still a 0');
+});
+
 test('the page: text only ever through textContent, SVG icons, no outside scripts', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard', 'index.html'), 'utf8');
   assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(html), 'customer names and emails must never be parsed as HTML');
