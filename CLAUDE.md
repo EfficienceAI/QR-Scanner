@@ -227,3 +227,22 @@ unavailable.
 
 Run migrations in order against the Supabase project before deploying a
 change that depends on them.
+
+## Cards taken out of PassKit
+
+`POST /api/admin/passkit-retire` (fed by `scripts/retire-passkit.mjs`) deletes
+members in PassKit and keeps the customer and their points here. It is a dry
+run unless `apply: true`, refuses a card whose customer is not in `members`,
+raises our balance to PassKit's when PassKit holds more (never lowers it), and
+stops a batch at the first PassKit answer it does not understand.
+
+A deleted card may still be in the customer's Wallet with the PassKit id as its
+QR. `retiredMember` in `api/loyalty.js` serves such a scan from `members`:
+on a PassKit 404 for an id we hold, or on any PassKit failure for a row with
+`passkit_retired_at` (migration 010). A PassKit failure for a card PassKit
+still holds is NOT served from our copy.
+
+Not yet proven against PassKit itself: the delete route in `lib/passkit.js`
+(`deleteMember`), and what PassKit does to the card on the phone. Run one
+spare card with `--apply --limit 1` before any batch. Migration 010 must be
+applied before the first `--apply`.
