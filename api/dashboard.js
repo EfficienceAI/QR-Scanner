@@ -7,7 +7,7 @@
  *   POST {action:'logout'}
  *   POST {action:'adjust', id, delta}      -> add or take off points (cookie)
  *   GET  ?view=session                     -> is the dashboard on, am I signed in
- *   GET  ?view=overview&range=7d|30d|90d|12m
+ *   GET  ?view=overview&range=7d|30d|90d|months   (months: by month, from the month the records begin)
  *   GET  ?view=customers&q=&filter=&sort=&dir=&page=
  *   GET  ?view=customer&id=
  *   GET  ?view=history&type=all|add|redeem|remove&page=
@@ -207,7 +207,7 @@ function createHandler(deps = {}) {
 
       if (view === 'overview') {
         const rows = await loadMembers({ force: q.get('fresh') === '1' });
-        const o = await data.overview(rows, { range: String(q.get('range') || '30d'), tz: cfg.tz, getSeries: deps.getSeries });
+        const o = await data.overview(rows, { range: String(q.get('range') || '30d'), tz: cfg.tz, env, getSeries: deps.getSeries, getTotals: deps.getTotals });
         return send(res, 200, { ok: true, name: cfg.name, redeemCost: cfg.redeemCost, maxDelta: cfg.maxDelta, tz: cfg.tz, standing: data.standing(rows, { redeemCost: cfg.redeemCost }), ...o });
       }
       if (view === 'customers') {

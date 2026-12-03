@@ -202,7 +202,7 @@ Three systems hold data:
 
 `/dashboard/` is for the cafe's owner, not the till: their customers and
 balances, the points history, new sign-ups, free drinks redeemed, trends over
-7 / 30 / 90 days and 12 months, and adding or taking off a customer's points.
+7 / 30 / 90 days and by month, and adding or taking off a customer's points.
 The scanner page only links to it.
 
 - **It is the one page here that signs in.** The scanner stays open (see
@@ -247,6 +247,21 @@ The scanner page only links to it.
 - **An imported customer has no join date.** Their `created_at` is the day of
   the import, so they are never counted as a sign-up and the page says
   "Earlier card".
+- **Nothing is shown from before the records begin, and the page says so.**
+  La Bottega's scan history starts on 14 July 2026 (as far back as PassKit's
+  own log went when it was imported) and its sign-up page's first customer is
+  9 October 2026. `recordsSince` in `lib/dashboard-data.js` reads both dates
+  (the first from `scan_totals`, kept an hour per instance). The by-month view
+  runs from the month the records begin to this one, twelve months at most,
+  and its button says how many that is. A figure is compared with the period
+  before only if the records were already running when that period began;
+  otherwise `previous.<figure>` is null and the page says "no earlier data to
+  compare with". Never turn that null into 0: "none in the 30 days before"
+  would be a claim nobody can make. Where customers came from an earlier card
+  (`passkit-import`), the page adds "Data from before then can't be added
+  yet", which is Yunus's wording for the owner (3 Dec 2026).
+- **Light only.** The page does not follow the device's dark setting, on
+  Yunus's word (3 Dec 2026). There is no dark palette to keep in step.
 - `node scripts/dev-server.mjs --mock --demo` adds a few hundred invented
   customers so the page has something to show; the PIN is in that file.
 

@@ -42,6 +42,7 @@ function handlerWith(extra = {}) {
     loadMembers: async () => MEMBERS,
     getById: async (id) => MEMBERS.find((m) => m.id === id) || null,
     getSeries: async () => [],
+    getTotals: async () => ({ firstAt: null }),
     listMemberEvents: async () => [],
     rest: async () => [],
     registrationsForSerial: async () => [],
@@ -324,24 +325,82 @@ test('overview: this period against the one before, on the shop clock', async ()
     { source: 'join', created_at: '2026-12-02T00:30:00Z' },            // today
     { source: 'join', created_at: '2026-11-27T10:00:00Z' },            // inside the 7 days
     { source: 'join', created_at: '2026-11-22T10:00:00Z' },            // the 7 days before
+    { source: 'join', created_at: '2026-10-09T10:00:00Z' },            // the first sign-up there is
     { source: 'passkit-import', created_at: '2026-12-01T10:00:00Z' },  // not a sign-up
   ];
+  const getTotals = async () => ({ firstAt: '2026-07-14T08:30:00Z' });
   const asked = [];
   const getSeries = async (bucket, from, to) => {
     asked.push([bucket, from, to]);
     return [{ bucket_start: '2026-12-01T00:00:00Z', scans: 9, redeems: 2, points_stamped: 11 }, { bucket_start: '2026-11-20T00:00:00Z', scans: 1, redeems: 1, points_stamped: 4 }];
   };
-  const o = await data.overview(rows, { range: '7d', tz: 'Europe/London', now: at, getSeries });
+  const o = await data.overview(rows, { range: '7d', tz: 'Europe/London', now: at, getSeries, getTotals });
   assert.deepEqual(asked[0], ['day', '2026-11-19T00:00:00.000Z', '2026-12-03T00:00:00.000Z']);
   assert.equal(o.buckets.length, 7);
   assert.deepEqual([o.buckets[0].key, o.buckets[6].key], ['2026-11-26', '2026-12-02']);
   assert.deepEqual(o.totals, { signups: 2, stamps: 11, redeems: 2, scans: 9 });
   assert.deepEqual(o.previous, { signups: 1, stamps: 4, redeems: 1, scans: 1 });
   // the scan history is down: the sign-ups still come back, and the page is told
-  const down = await data.overview(rows, { range: '7d', tz: 'Europe/London', now: at, getSeries: async () => { throw new Error('down'); } });
+  const down = await data.overview(rows, { range: '7d', tz: 'Europe/London', now: at, getSeries: async () => { throw new Error('down'); }, getTotals });
   assert.deepEqual([down.eventsUnavailable, down.totals.signups], [true, 2]);
-  const year = await data.overview(rows, { range: '12m', tz: 'Europe/London', now: at, getSeries: async () => [] });
-  assert.deepEqual([year.bucket, year.buckets.length, year.buckets[11].key, year.totals.signups], ['month', 12, '2026-12', 3]);
+});
+
+test('overview: no figure is compared with a period the records do not reach back to', async () => {
+  // Yunus, 3 Dec 2026: "only also make it the past few month. And say the data from before isn't able to be added yet."
+  // La Bottega's dates: the scan history starts 14 Jul 2026, the sign-up page's first customer is 9 Oct 2026.
+  const at = new Date('2026-12-03T12:00:00Z');
+  const rows = [
+    { source: 'join', created_at: '2026-10-09T10:00:00Z' },
+    { source: 'join', created_at: '2026-11-20T10:00:00Z' },
+    { source: 'passkit-import', created_at: '2026-10-15T11:00:00Z' },
+  ];
+  const getTotals = async () => ({ firstAt: '2026-07-14T08:30:00Z' });
+  const getSeries = async () => [{ bucket_start: '2026-11-25T00:00:00Z', scans: 3, redeems: 1, points_stamped: 5 }, { bucket_start: '2026-10-20T00:00:00Z', scans: 2, redeems: 1, points_stamped: 7 }];
+  const run = (range, extra = {}) => data.overview(rows, { range, tz: 'Europe/London', now: at, getSeries, getTotals, ...extra });
+
+  // 30 days: the period before starts 5 Oct. The scan history was running then; the sign-up page was not (9 Oct).
+  const month = await run('30d');
+  assert.deepEqual(month.previous, { signups: null, stamps: 7, redeems: 1, scans: 2 });
+  assert.deepEqual(month.since, { events: '2026-07-14T08:30:00.000Z', signups: '2026-10-09T10:00:00.000Z' });
+  assert.equal(month.earlier, true, 'some customers came from an earlier card, so there is older history that is not here');
+  // 90 days: the period before starts in June, ahead of everything we hold. null, never 0: "none before" would be untrue.
+  const quarter = await run('90d');
+  assert.deepEqual(quarter.previous, { signups: null, stamps: null, redeems: null, scans: null });
+  assert.deepEqual(quarter.totals, { signups: 2, stamps: 12, redeems: 2, scans: 5 });
+
+  // by month: from the month the records begin to this one, and nothing before it to compare with
+  const byMonth = await run('months');
+  assert.deepEqual([byMonth.range, byMonth.bucket, byMonth.months], ['months', 'month', 6]);
+  assert.deepEqual(byMonth.buckets.map((b) => b.key), ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
+  assert.deepEqual(byMonth.previous, { signups: null, stamps: null, redeems: null, scans: null });
+  assert.deepEqual(byMonth.totals, { signups: 2, stamps: 12, redeems: 2, scans: 5 });
+  assert.equal((await run('12m')).range, 'months', 'the old name still answers, with the months there are');
+  assert.equal(month.months, 6, 'every range says how long the by-month view is, for the button');
+
+  // more than a year of records: twelve months, no further
+  const old = await run('months', { getTotals: async () => ({ firstAt: '2024-03-01T09:00:00Z' }) });
+  assert.deepEqual([old.months, old.buckets.length, old.buckets[0].key], [12, 12, '2026-01']);
+  // a cafe with no earlier card and nothing recorded yet: one month, no claim about earlier data
+  const fresh = await data.overview([], { range: 'months', tz: 'Europe/London', now: at, getSeries: async () => [], getTotals: async () => ({ firstAt: null }) });
+  assert.deepEqual([fresh.months, fresh.buckets.length, fresh.earlier, fresh.since], [1, 1, false, { events: null, signups: null }]);
+  // the date the history starts cannot be read: no comparison is claimed for stamps, and nothing throws
+  const blind = await run('30d', { getTotals: async () => { throw new Error('ledger down'); } });
+  assert.deepEqual([blind.since.events, blind.previous.stamps, blind.totals.stamps], [null, null, 5]);
+  // a stub's answer is never kept for the next caller (only the real ledger call is)
+  assert.equal((await run('30d', { getTotals: async () => ({ firstAt: '2026-01-01T00:00:00Z' }) })).since.events, '2026-01-01T00:00:00.000Z');
+  assert.equal((await run('30d')).since.events, '2026-07-14T08:30:00.000Z');
+});
+
+test('the overview tells the page how many months there are and where the records begin', async () => {
+  const h = handlerWith({ getTotals: async () => ({ firstAt: new Date(Date.now() - 100 * DAY).toISOString() }) });
+  const r = await call(h, { url: '/api/dashboard?view=overview&range=months', cookie: await signedIn(h) });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.range, 'months');
+  assert.ok(r.body.months >= 4 && r.body.months <= 5, String(r.body.months));
+  assert.equal(r.body.buckets.length, r.body.months);
+  assert.equal(r.body.earlier, true);          // Marco came from the earlier card
+  assert.ok(r.body.since.events && r.body.since.signups);
+  assert.deepEqual(r.body.previous, { signups: null, stamps: null, redeems: null, scans: null });
 });
 
 test('history: names by either id, where a change was made, lookups never listed', async () => {
@@ -384,6 +443,12 @@ test('the page: text only ever through textContent, SVG icons, no outside script
   assert.ok(!/<script[^>]+src=|<link[^>]+href=["']https?:/.test(html), 'no CDN');
   assert.ok(!/\p{Extended_Pictographic}/u.test(html), 'icons are SVG, never emoji');
   assert.ok(html.includes('noindex'));
+  // light only (Yunus, 3 Dec 2026): the page must not follow the device's dark setting
+  assert.ok(!/prefers-color-scheme/.test(html), 'no dark theme');
+  assert.ok(html.includes('<meta name="color-scheme" content="light">'));
+  // and it says, in these words, that what came before the records cannot be added yet
+  assert.ok(html.includes("Data from before then can't be added yet."));
+  assert.ok(!html.includes('12 months'), 'no fixed year view: by month runs from where the records begin');
   assert.ok(!/\b99\b/.test(html), 'the per-change limit comes from the server (maxDelta), not a number in the page');
   const scanner = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(scanner.includes('href="/dashboard/"'), 'the scanner links to the dashboard and nothing more');
