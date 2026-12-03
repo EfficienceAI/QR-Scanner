@@ -148,6 +148,12 @@ const LEDGER = [];
  * --demo: a few hundred invented customers with a few months of stamps and
  * free drinks, so the owner's dashboard (/dashboard/) has something to show.
  * Off by default: the self-test counts rows and expects the tables as above.
+ *
+ * It is shaped like La Bottega's records: the scan history starts about
+ * twenty weeks ago (everything older is dropped, as PassKit's log was), the
+ * sign-up page opened about eight weeks ago, and nearly half the customers
+ * came over from an earlier card. That is what the dashboard's "records start
+ * on" note and its by-month view are for.
  */
 function seedDemo() {
   const first = ['Amira', 'Ben', 'Chloe', 'Daniyal', 'Elena', 'Farah', 'George', 'Hana', 'Imran', 'Jess', 'Kasim', 'Lucia', 'Marco', 'Nadia', 'Omar', 'Priya', 'Qasim', 'Rosa', 'Sam', 'Tariq', 'Uma', 'Vito', 'Wren', 'Yusuf', 'Zara'];
@@ -156,10 +162,12 @@ function seedDemo() {
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const day = 86400000, now = Date.now();
   const uuid = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+  const HISTORY_DAYS = 142, SIGNUP_DAYS = 56;
+  for (let k = LEDGER.length - 1; k >= 0; k -= 1) if (Date.parse(LEDGER[k].occurred_at) < now - HISTORY_DAYS * day) LEDGER.splice(k, 1);
   for (let i = 1; i <= 260; i += 1) {
     const imported = i <= 120;
     const name = `${first[Math.floor(rnd() * first.length)]} ${last[Math.floor(rnd() * last.length)]}`;
-    const joinedAgo = imported ? 52 : Math.floor(Math.pow(rnd(), 1.6) * 150);
+    const joinedAgo = imported ? 52 : Math.floor(Math.pow(rnd(), 1.6) * SIGNUP_DAYS);
     const created = new Date(now - joinedAgo * day - Math.floor(rnd() * day * 0.4)).toISOString();
     const m = {
       id: uuid(i), full_name: name, email: `${name.toLowerCase().replace(' ', '.')}${i}@example.com`, email_norm: `${name.toLowerCase().replace(' ', '.')}${i}@example.com`,
@@ -169,7 +177,7 @@ function seedDemo() {
       consent_marketing: false, created_at: created, updated_at: created, pass_updated_at: created, last_visit_at: null,
     };
     const visits = Math.floor(rnd() * rnd() * 26);
-    const span = Math.min(joinedAgo, 150);
+    const span = imported ? HISTORY_DAYS - 2 : joinedAgo;
     const times = Array.from({ length: visits }, () => now - Math.floor(rnd() * span * day)).sort((a, b) => a - b);
     for (const t of times) {
       const at = new Date(t); at.setUTCHours(7 + Math.floor(rnd() * 10), Math.floor(rnd() * 60), 0, 0);
