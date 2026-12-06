@@ -153,6 +153,19 @@ test('the mirror refuses a balance it cannot read, rather than writing a zero', 
   assert.equal(w.member.points, 0);
 });
 
+test('the mirror never writes PassKit\'s balance over a card taken out of PassKit', async () => {
+  // Ours runs ahead once a card is retired: every stamp lands here alone. A
+  // PassKit answer for that id (soft delete, a delete that did not happen) set
+  // a retired row holding 12 back to PassKit's 5.
+  const w = world({ points: 12, passkitId: '16dm9KIQ7haLWTVgchJPHI' });
+  w.member.passkit_retired_at = '2026-12-01T00:00:00Z';
+  const log = [];
+  assert.equal(await w.handler.mirrorLegacy({ passkitMemberId: '16dm9KIQ7haLWTVgchJPHI', balance: 5, visited: true, log: (x) => log.push(x) }), false);
+  assert.equal(w.member.points, 12, 'our balance stands');
+  assert.deepEqual(w.pushes, [], 'and the phone is not told about a figure we did not keep');
+  assert.ok(log.some((x) => x.warn === 'mirror_skipped_retired' && x.passkitPoints === 5), 'reported, with what PassKit said');
+});
+
 test('a native change is written back to PassKit only for a linked member and only where PassKit keys exist', async () => {
   const calls = [];
   const fakePasskit = { earnPoints: async (ref, n) => { calls.push(['earn', ref.id, n]); return { points: 9 }; }, burnPoints: async (ref, n) => { calls.push(['burn', ref.id, n]); return { points: 0 }; } };

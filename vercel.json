@@ -8,7 +8,13 @@
     "api/admin/import.js": {
       "maxDuration": 60
     },
+    "api/admin/passkit-retire.js": {
+      "maxDuration": 60
+    },
     "api/loyalty.js": {
+      "maxDuration": 60
+    },
+    "api/dashboard.js": {
       "maxDuration": 60
     },
     "api/pass/*.js": {
@@ -20,6 +26,10 @@
       "includeFiles": "{pass-template,certs,brands}/**"
     },
     "api/u/*.js": {
+      "maxDuration": 60,
+      "includeFiles": "{pass-template,certs,brands}/**"
+    },
+    "api/cron/*.js": {
       "maxDuration": 60,
       "includeFiles": "{pass-template,certs,brands}/**"
     }
@@ -90,6 +100,12 @@
     {
       "source": "/u/:pid",
       "destination": "/api/u/:pid"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/season",
+      "schedule": "10,25,40,55 0-5 * * *"
     }
   ]
 }

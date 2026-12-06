@@ -278,6 +278,8 @@
   .tip.show { display: block; }
   .foot { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 6px 16px 14px; font-size: 12px; color: var(--text-3); }
   .foot span { min-width: 0; line-height: 1.35; }
+  .ownerlink { text-align: center; margin: 18px 0 6px; font-size: 13px; }
+  .ownerlink a { color: var(--text-2); font-weight: 600; text-decoration: none; padding: 14px 16px; display: inline-block; }
   .foot button { background: none; border: none; color: var(--text-2); font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px 0; flex-shrink: 0; }
   table.data { display: none; width: 100%; border-collapse: collapse; font-size: 13px; }
   table.data.show { display: table; }
@@ -396,6 +398,9 @@
     <div class="foot"><span id="statsNote"></span><button type="button" id="tableToggle" aria-expanded="false" aria-controls="statsTable" onclick="toggleTable()">View as table</button></div>
     <table class="data" id="statsTable"><thead><tr><th scope="col">Period</th><th scope="col">Scans</th><th scope="col">Stamps</th><th scope="col">Redeems</th></tr></thead><tbody></tbody></table>
   </section>
+
+  <!-- The owner's dashboard is its own page with its own PIN; the scanner only links to it. -->
+  <p class="ownerlink"><a href="/dashboard/">Owner dashboard</a></p>
 </div>
 
 <div class="toast" id="toast"></div>
