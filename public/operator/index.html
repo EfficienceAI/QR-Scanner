@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>Sign-up QR code</title>
+<!--
+  For whoever runs the loyalty system, not for the shop: the sign-up QR code
+  to print, and where it leads. One file, no framework, no CDN, like the
+  scanner and the dashboard. It talks to /api/admin/signup-link, which wants
+  the admin secret on every call; the secret is held in a variable while the
+  page is open and is never written to the browser's storage. Text reaches
+  the page through textContent only (test/signup-link.test.js fails if that
+  changes). Nothing links here; the address is /operator/.
+-->
+<style>
+  /* Light only, as the dashboard is (Yunus, 3 Dec 2026). */
+  :root {
+    color-scheme: light;
+    --bg: #f5f4f0; --surface: #ffffff; --surface-2: #faf9f6; --line: #e4e1d9;
+    --ink: #1b1d1c; --ink-2: #5b605d; --ink-3: #8a8f8b;
+    --accent: #1f6f5c; --accent-ink: #ffffff; --accent-tint: #e3f0ec;
+    --good: #1c7a4d; --bad: #b3261e;
+    --radius: 14px; --radius-sm: 9px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --shadow: 0 1px 2px rgba(20, 24, 22, 0.05), 0 6px 20px rgba(20, 24, 22, 0.05);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+  svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .eyebrow { color: var(--ink-3); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .hint { color: var(--ink-2); font-size: 13px; margin: 10px 0 0; }
+  .msg { margin: 12px 0 0; font-size: 13px; min-height: 18px; color: var(--bad); }
+  .msg.good { color: var(--good); }
+  label { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+  input[type="password"], input[type="url"] { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 15px; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); font-weight: 600; font-size: 14px; text-decoration: none; color: var(--ink); }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+
+  /* the key */
+  .gate { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+  .gate form { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); }
+  .gate h1 { margin: 6px 0 20px; font-size: 22px; letter-spacing: -0.01em; min-height: 28px; }
+  .gate .btn { width: 100%; min-height: 46px; margin-top: 14px; }
+
+  /* the page */
+  .wrap { max-width: 760px; margin: 0 auto; padding: 0 20px 64px; }
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 0 14px; }
+  header.top h1 { margin: 2px 0 0; font-size: 22px; letter-spacing: -0.01em; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow); margin-top: 14px; }
+  .card h2 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 6px 0 0; }
+  .code { display: grid; grid-template-columns: 220px 1fr; gap: 22px; align-items: start; }
+  .code img { width: 220px; height: 220px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; display: block; }
+  .addr { font-family: var(--mono); font-size: 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; overflow-wrap: anywhere; }
+  .confirm { margin-top: 14px; padding: 14px; border-radius: var(--radius-sm); background: var(--accent-tint); }
+  .confirm p { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 620px) { .code { grid-template-columns: 1fr; } .code img { margin: 0 auto; } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/></symbol>
+</svg>
+
+<main class="gate" id="gate">
+  <form id="gateForm" autocomplete="off">
+    <div class="eyebrow">Sign-up QR code</div>
+    <h1 id="gateName">&nbsp;</h1>
+    <label for="key">Admin key</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    <button class="btn primary" type="submit" id="gateBtn">Open</button>
+    <p class="msg" id="gateMsg" role="alert"></p>
+    <p class="hint">For whoever runs the loyalty system, not for the shop. The key is this site's admin secret. It is used while this page is open and is not kept in the browser.</p>
+  </form>
+</main>
+
+<div class="wrap" id="app" hidden>
+  <header class="top">
+    <div>
+      <div class="eyebrow">Sign-up QR code</div>
+      <h1 id="shopName">&nbsp;</h1>
+    </div>
+    <button class="btn" type="button" id="lockBtn" title="Lock this page"><svg class="i"><use href="#i-lock"/></svg><span>Lock</span></button>
+  </header>
+
+  <section class="card code" aria-labelledby="hCode">
+    <img id="qrImg" alt="The sign-up QR code" width="220" height="220">
+    <div>
+      <h2 id="hCode">The code to print</h2>
+      <p>It carries this address, and always will:</p>
+      <p class="addr" id="link"></p>
+      <div class="row">
+        <a class="btn primary" id="dlPng"><svg class="i"><use href="#i-down"/></svg><span>Download PNG</span></a>
+        <a class="btn" id="dlSvg"><svg class="i"><use href="#i-down"/></svg><span>Download SVG</span></a>
+      </div>
+      <p class="hint">PNG suits most printing. SVG stays sharp at any size. Keep the white border around the code when it is placed on a design.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="hLeads">
+    <h2 id="hLeads">Where it leads now</h2>
+    <p class="addr" id="target"></p>
+    <p class="hint" id="targetNote"></p>
+    <div class="row">
+      <a class="btn" id="tryBtn" target="_blank" rel="noopener"><svg class="i"><use href="#i-open"/></svg><span>Open it as a phone would</span></a>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="hChange">
+    <h2 id="hChange">Send people somewhere else</h2>
+    <p class="hint">If the sign-up page moves, put its new address here. Codes already printed follow within a few seconds. Nothing needs reprinting.</p>
+    <form id="changeForm" autocomplete="off" style="margin-top:14px">
+      <label for="newUrl">New address</label>
+      <input id="newUrl" type="url" inputmode="url" placeholder="https://" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="row">
+        <button class="btn primary" type="submit" id="saveBtn">Change where it leads</button>
+        <button class="btn" type="button" id="resetBtn" hidden>Back to this site's own sign-up page</button>
+      </div>
+    </form>
+    <div class="confirm" id="confirm" hidden>
+      <p id="confirmText"></p>
+      <div class="row">
+        <button class="btn primary" type="button" id="yesBtn">Yes, change it</button>
+        <button class="btn" type="button" id="noBtn">Cancel</button>
+      </div>
+    </div>
+    <p class="msg" id="changeMsg" role="status"></p>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var key = '';        // the admin secret, for as long as the page is open
+  var state = null;    // what /api/admin/signup-link last answered
+  var pending = null;  // the change waiting on "Yes, change it"
+
+  function call(method, body) {
+    var headers = { 'x-admin-secret': key };
+    if (body) headers['content-type'] = 'application/json';
+    return fetch('/api/admin/signup-link', { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j || {} }; }); });
+  }
+  function note(id, text, good) { var n = $(id); n.textContent = text || ''; n.className = 'msg' + (good ? ' good' : ''); }
+
+  function show(s) {
+    state = s;
+    $('shopName').textContent = s.name || 'Loyalty';
+    document.title = (s.name ? s.name + ' \u00b7 ' : '') + 'Sign-up QR code';
+    $('link').textContent = s.link;
+    $('target').textContent = s.target;
+    $('targetNote').textContent = s.unread
+      ? 'The saved address could not be read just now, so this is the last one known. Open this page again in a minute.'
+      : (s.custom ? 'An address that was set here. This site\'s own sign-up page is ' + s.own : 'This site\'s own sign-up page. Nothing else has been set.');
+    $('resetBtn').hidden = !s.custom;
+    $('qrImg').src = '/api/qr?image=svg&v=' + Date.now();
+    $('dlPng').href = '/api/qr?image=png&size=2000&download=1';
+    $('dlSvg').href = '/api/qr?image=svg&download=1';
+    $('tryBtn').href = '/qr';
+  }
+  function lock(message) {
+    key = ''; state = null; pending = null;
+    $('app').hidden = true; $('gate').hidden = false;
+    $('confirm').hidden = true; $('newUrl').value = '';
+    note('changeMsg', ''); note('gateMsg', message || '');
+    $('key').value = ''; $('key').focus();
+  }
+
+  $('gateForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    key = $('key').value.trim();
+    if (!key) return;
+    $('gateBtn').disabled = true; note('gateMsg', '');
+    call('GET').then(function (r) {
+      $('gateBtn').disabled = false;
+      if (r.status === 200 && r.body.ok) {
+        $('key').value = '';
+        show(r.body);
+        $('gate').hidden = true; $('app').hidden = false;
+        return;
+      }
+      key = ''; $('key').value = ''; $('key').focus();
+      if (r.status === 401) note('gateMsg', 'That is not the admin key.');
+      else if (r.status === 429) note('gateMsg', 'Too many wrong tries. Wait a few minutes.');
+      else note('gateMsg', r.body.message || 'This page is not available just now.');
+    }).catch(function () { $('gateBtn').disabled = false; key = ''; note('gateMsg', 'No answer from the site. Check the connection and try again.'); });
+  });
+  $('lockBtn').addEventListener('click', function () { lock(''); });
+
+  function ask(change, text) {
+    pending = change;
+    $('confirmText').textContent = text;
+    $('confirm').hidden = false;
+    note('changeMsg', '');
+    $('yesBtn').focus();
+  }
+  $('changeForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = $('newUrl').value.trim();
+    if (!v) { note('changeMsg', 'Enter the address of the sign-up page.'); return; }
+    ask({ url: v }, 'Everyone who scans the code will be sent to ' + v + ' from now on. Change it?');
+  });
+  $('resetBtn').addEventListener('click', function () {
+    ask({ reset: true }, 'Everyone who scans the code will be sent to this site\'s own sign-up page again: ' + (state ? state.own : '') + ' Change it?');
+  });
+  $('noBtn').addEventListener('click', function () { pending = null; $('confirm').hidden = true; });
+  $('yesBtn').addEventListener('click', function () {
+    if (!pending) return;
+    var change = pending; pending = null;
+    $('yesBtn').disabled = true;
+    call('POST', change).then(function (r) {
+      $('yesBtn').disabled = false; $('confirm').hidden = true;
+      if (r.status === 401 || r.status === 429) { lock(r.status === 429 ? 'Too many wrong tries. Wait a few minutes.' : 'Enter the admin key again.'); return; }
+      if (r.body && r.body.link) show(r.body);
+      if (r.status === 200 && r.body.ok) { $('newUrl').value = ''; note('changeMsg', 'Changed. The code now leads to ' + r.body.target, true); return; }
+      note('changeMsg', r.body.message || 'It could not be changed. Nothing was saved.');
+    }).catch(function () { $('yesBtn').disabled = false; $('confirm').hidden = true; note('changeMsg', 'No answer from the site. Open this page again to see where the code leads.'); });
+  });
+
+  // The cafe's name on the way in. The dashboard's session call says it without a sign-in.
+  fetch('/api/dashboard?view=session', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.name) { $('gateName').textContent = j.name; document.title = j.name + ' \u00b7 Sign-up QR code'; }
+  }).catch(function () {});
+})();
+</script>
+</body>
+</html>

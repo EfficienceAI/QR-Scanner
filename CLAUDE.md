@@ -67,6 +67,10 @@ Three systems hold data:
 | `public/dashboard/index.html` | The owner's dashboard page: one file, no framework, text through `textContent` only |
 | `lib/dashboard-auth.js` | The dashboard's PIN sign-in, session cookie and wrong-PIN brake |
 | `lib/dashboard-data.js` | What the dashboard reads: the members copy, the lists, the trends, the history |
+| `api/qr.js` | `/qr`, the address the printed sign-up QR code carries: a redirect to wherever the sign-up page is now, and the code's own picture (see "The sign-up QR code") |
+| `api/admin/signup-link.js` | Where that code leads: read it, change it, put it back (admin secret) |
+| `public/operator/index.html` | The page for that: the code to download and a form to change where it leads. For whoever runs the system, not the shop; nothing links to it |
+| `lib/signup-link.js` | The link, the check on an address, and the saved value with its fallbacks |
 | `api/gwallet/[serial].js` | The Google Wallet "save" link for a member |
 | `api/u/[pid].js` | `/u/:pid`, the link on the back of the old PassKit pass: one tap from the old card to the new one |
 | `lib/passkit.js` | PassKit Membership REST client (JWT signed per request) |
@@ -97,7 +101,7 @@ Three systems hold data:
 | `docs/NATIVE-PASSES.md` | Setup guide and the list of placeholders for the native pass system |
 | `supabase/migrations/*.sql` | Table, indexes, RLS and the two RPCs the stats read; `010` adds `members.passkit_retired_at` |
 | `test/*.test.js` | `node --test`, no test framework |
-| `vercel.json` | `outputDirectory: public`, a `buildCommand` that runs `scripts/build-brand.mjs` (nothing at all without `BRAND`; having one also suppresses framework detection), 60s `maxDuration` for the backfill, the import, the retire action, the scanner, the dashboard, the pass routes and the cron, `includeFiles` so the pass routes and the cron get the templates (every cafe's) and the certificates, the host-scoped redirect of `/` to `/join/`, the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`, and `crons`, the season nudge's timer. The dev server reads this file, so `npm run verify` covers the redirects and the rewrite; it ignores `crons`, which only Vercel runs (`test/cron-season.test.js` checks the entry) |
+| `vercel.json` | `outputDirectory: public`, a `buildCommand` that runs `scripts/build-brand.mjs` (nothing at all without `BRAND`; having one also suppresses framework detection), 60s `maxDuration` for the backfill, the import, the retire action, the scanner, the dashboard, the pass routes and the cron, `includeFiles` so the pass routes and the cron get the templates (every cafe's) and the certificates, the host-scoped redirect of `/` to `/join/`, the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`, `/qr` to `api/qr.js` (the address in the printed sign-up code), and `crons`, the season nudge's timer. The dev server reads this file, so `npm run verify` covers the redirects and the rewrite; it ignores `crons`, which only Vercel runs (`test/cron-season.test.js` checks the entry) |
 
 ## A second cafe (`BRAND`)
 
@@ -318,6 +322,42 @@ The scanner page only links to it.
   `BRAND=bistro804 node scripts/dev-server.mjs --mock --demo`; the stand-in
   database then refuses any call that forgot the prefix, as the cafe's real
   one would. `test/dashboard-brand.test.js` holds all of this.
+
+## The sign-up QR code
+
+A cafe prints a QR code for its counter and its posters, and print cannot be
+changed. So the code does not carry the sign-up page's address: it carries
+`<PUBLIC_BASE_URL>/qr`, and `/qr` (a rewrite to `api/qr.js`) redirects to
+wherever the sign-up page is now. Yunus, 8 Dec 2026: "I want to be able to
+control where that signup page is as well ... if we need to change the URL".
+
+- **The address in print is `/qr` on the site's address at the time of
+  printing, for good.** Keep that address attached to the Vercel project for
+  as long as codes are out there, whatever domains are added later. Do not
+  rename the route or the project's `.vercel.app` name.
+- **Where it leads is one saved value**: key `signup_url` in the cafe's
+  `settings` table (migrations 011 La Bottega, 012 Orto, 013 Bistro 804; each
+  for its own database). Nothing saved means the site's own `/join/`.
+- **`/qr` is never a dead end.** No table yet, a database that does not
+  answer (1.5 s, not the usual six: a phone is waiting) or a saved value that
+  is not a usable address all fall back to the last address read, then to
+  `/join/`. A read is kept 15 seconds per instance, so a change reaches every
+  phone within that.
+- **Changing it takes the admin secret, not the owner's dashboard PIN**
+  (`api/admin/signup-link.js`, or the form at `/operator/`). Whoever can
+  change it can send every customer who scans a poster to a page of their
+  choosing, and a PIN can be eight digits handed round a shop. Do not move
+  this control into the owner's dashboard. Only `https://` addresses are
+  taken, and never the code's own link (a circle). Every answer is the state
+  read back from the table, not what was asked for.
+- **The picture**: `/api/qr?image=svg` or `image=png&size=<200 to 3000>`,
+  `&download=1` for a file. Full four-module quiet zone and error correction
+  Q, for print. It is open like the page it leads to.
+- `/operator/` holds the admin secret in a variable while it is open and
+  nowhere else; text goes through `textContent` only
+  (`test/signup-link.test.js`).
+- Live for Bistro 804 since 8 Dec 2026 (migration 013 applied there). Not on
+  Orto's or La Bottega's sites yet; their tables are not created.
 
 ## Key functions (public/index.html)
 

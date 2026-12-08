@@ -257,6 +257,8 @@ function mockTotals({ tz }) {
 // In-memory native members, for the signup page and the pass web service.
 const NATIVE = [];
 const REGS = [];
+// The `settings` table (migrations 011 to 013): key, value. First key: where the sign-up QR code leads.
+const SETTINGS = [];
 // Google Wallet classes and objects, keyed by id.
 const GWALLET = { loyaltyClass: new Map(), loyaltyObject: new Map() };
 // Emails "sent" through the Resend mock.
@@ -385,6 +387,26 @@ function installMockFetch() {
         stored.push({ id: LEDGER.length });
       }
       return reply(201, prefer.includes('return=representation') ? stored : '');
+    }
+
+    // ---- PostgREST: settings (upserted on `key`)
+    if (p.startsWith('/rest/v1/settings')) {
+      const method = (init.method || 'GET').toUpperCase();
+      const where = postgrestFilter(url);
+      if (method === 'GET') return reply(200, SETTINGS.filter(where).slice(0, Number(url.searchParams.get('limit')) || Infinity));
+      if (method === 'POST') {
+        const rows = Array.isArray(body) ? body : [body];
+        for (const r of rows) {
+          const had = SETTINGS.find((x) => x.key === r.key);
+          if (had) Object.assign(had, r); else SETTINGS.push({ ...r });
+        }
+        return reply(201, prefer.includes('return=representation') ? rows : '');
+      }
+      if (method === 'DELETE') {
+        for (let i = SETTINGS.length - 1; i >= 0; i -= 1) if (where(SETTINGS[i])) SETTINGS.splice(i, 1);
+        return reply(204, '');
+      }
+      return reply(405, { message: 'mock: unsupported' });
     }
 
     // ---- PostgREST: native members + Wallet registrations (the pass system)
@@ -943,6 +965,44 @@ async function selftest(base) {
   check('a balance PassKit cannot give us means no card, not a card showing zero',
     refused.status === 302 && refused.headers.get('location') === '/upgrade' && !NATIVE.some((m) => m.passkit_member_id === blankBalance),
     'HTTP ' + refused.status + ' ' + refused.headers.get('location') + ' created=' + NATIVE.some((m) => m.passkit_member_id === blankBalance));
+
+  console.log('\n  The sign-up QR code: /qr, and where it leads');
+  {
+  // /qr is vercel.json's rewrite and nothing else, and it is the address in
+  // print: a typo there is a dead code on every poster.
+  const qrGo = async () => { const r = await realFetch(base + '/qr', { redirect: 'manual' }); return { status: r.status, to: r.headers.get('location'), cache: r.headers.get('cache-control') }; };
+  const link = async (method, body, headers = admin) => {
+    const r = await realFetch(base + '/api/admin/signup-link', { method, headers, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const ownPage = base + '/join/';
+  let go = await qrGo();
+  check('/qr sends a phone to this site\'s sign-up page, and the answer is never kept', go.status === 302 && go.to === ownPage && go.cache === 'no-store', 'HTTP ' + go.status + ' ' + go.to + ' ' + go.cache);
+  const svgCode = await realFetch(base + '/api/qr?image=svg');
+  const svgText = await svgCode.text();
+  check('the code is served as an SVG', svgCode.status === 200 && String(svgCode.headers.get('content-type')).includes('svg') && svgText.includes('<svg'), 'HTTP ' + svgCode.status);
+  const pngCode = await realFetch(base + '/api/qr?image=png&size=600&download=1');
+  const pngBytes = Buffer.from(await pngCode.arrayBuffer());
+  check('and as a PNG to download, at the size asked for', pngCode.status === 200 && pngBytes.subarray(1, 4).toString('latin1') === 'PNG' && pngBytes.readUInt32BE(16) === 600 && String(pngCode.headers.get('content-disposition')).includes('signup-qr.png'),
+    'HTTP ' + pngCode.status + ' width=' + (pngBytes.length > 20 ? pngBytes.readUInt32BE(16) : '?') + ' ' + pngCode.headers.get('content-disposition'));
+  check('where it leads cannot be read or changed without the admin secret',
+    (await link('GET', null, {})).status === 401 && (await link('POST', { url: 'https://example.org/x' }, { 'content-type': 'application/json' })).status === 401 && !SETTINGS.length);
+  const before = await link('GET');
+  check('the admin sees the address the code carries and where it leads', before.status === 200 && before.body.link === base + '/qr' && before.body.target === ownPage && before.body.custom === false, JSON.stringify(before.body));
+  for (const bad of ['http://example.org/join', 'javascript:alert(1)', 'example.org/join', '', 'https://user:pw@example.org/', base.replace('http:', 'https:') + '/qr']) {
+    const r = await link('POST', { url: bad });
+    check('refused as an address: ' + (bad || '(nothing)'), r.status === 400 && !SETTINGS.length, 'HTTP ' + r.status + ' ' + JSON.stringify(r.body).slice(0, 120));
+  }
+  const moved = await link('POST', { url: 'https://example.org/new-sign-up?from=qr' });
+  go = await qrGo();
+  check('a new address is saved, read back, and the very next phone is sent there', moved.status === 200 && moved.body.custom === true && moved.body.target === 'https://example.org/new-sign-up?from=qr' && go.status === 302 && go.to === 'https://example.org/new-sign-up?from=qr',
+    'HTTP ' + moved.status + ' ' + JSON.stringify(moved.body).slice(0, 160) + ' -> ' + go.to);
+  const back = await link('POST', { reset: true });
+  go = await qrGo();
+  check('and it can be put back to this site\'s own page', back.status === 200 && back.body.custom === false && go.to === ownPage && !SETTINGS.length, 'HTTP ' + back.status + ' -> ' + go.to);
+  const operatorPage = await realFetch(base + '/operator/');
+  check('the page for changing it is served', operatorPage.status === 200 && (await operatorPage.text()).includes('Sign-up QR code'), 'HTTP ' + operatorPage.status);
+  }
 
   console.log(`\n  ${passed} passed, ${failures.length} failed\n`);
   if (failures.length) {
