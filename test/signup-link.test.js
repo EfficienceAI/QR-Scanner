@@ -248,11 +248,11 @@ test('the setting lives in the cafe\'s own table, under the cafe\'s own access k
 test('/qr is in vercel.json, where the printed address is made to work', () => {
   const v = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
   assert.ok(v.rewrites.some((r) => r.source === '/qr' && r.destination === '/api/qr'));
-  for (const f of ['011_settings.sql', '012_settings_orto.sql', '013_settings_bistro804.sql']) {
+  for (const f of ['011_settings.sql', '012_settings_orto.sql', '013_settings_bistro804.sql', '015_settings_karakcruiser.sql']) {
     const sql = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', f), 'utf8');
-    assert.match(sql, /create table if not exists public\.(orto_|bistro804_)?settings/);
+    assert.match(sql, /create table if not exists public\.(orto_|bistro804_|karakcruiser_)?settings/);
     assert.match(sql, /enable row level security/);
-    assert.match(sql, /revoke all on public\.(orto_|bistro804_)?settings from anon, authenticated/);
+    assert.match(sql, /revoke all on public\.(orto_|bistro804_|karakcruiser_)?settings from anon, authenticated/);
   }
 });
 

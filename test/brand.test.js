@@ -129,3 +129,87 @@ test('the Bistro 804 pages name no other cafe', async () => {
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8'), /bottega/i);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+// 17 Dec 2026: the fourth cafe, set up the way Orto was (Yunus: "make the card same way you did with Orto. Same everything").
+test('BRAND=karakcruiser in a fresh process: its card, UK numbers, nine stamps, its tables, and "drink" on the back', () => {
+  const script = `
+    const m = require('./lib/members'); const p = require('./lib/pass'); const b = require('./lib/brand');
+    const member = { id: '11111111-2222-4333-8444-555555555555', full_name: 'Test Person', points: 3, pass_serial: m.newSerial(), pass_auth_token: 'a'.repeat(24), created_at: '2026-12-17T00:00:00Z' };
+    const json = p.buildPassJson(member, p.settings({ BRAND: 'karakcruiser', APPLE_TEAM_ID: 'T', PASS_TYPE_ID: 'pass.x', PUBLIC_BASE_URL: 'https://x.test' }));
+    console.log(JSON.stringify({ qr: m.qrMessage(member), back: m.memberIdFromQr('KC:' + member.id), b804: m.memberIdFromQr('B804:' + member.id), lbm: m.memberIdFromQr('LBM:' + member.id), serial: member.pass_serial, phone: m.normalizePhone('07700 900123'),
+      org: json.organizationName, bg: json.backgroundColor, fg: json.foregroundColor, label: json.labelColor, logoText: json.logoText === undefined,
+      fields: json.storeCard.secondaryFields.map((f) => [f.label, f.value, f.textAlignment]), aux: (json.storeCard.auxiliaryFields || []).length, cost: p.settings().redeemCost, how: json.storeCard.backFields.find((f) => f.key === 'how').value, header: json.storeCard.headerFields[0].label,
+      table: b.dbPath('/members'), rpc: b.dbPath('/rpc/adjust_member_points'), settings: b.dbPath('/settings?key=eq.signup_url'), themes: p._internals.THEMES, passkit: b.brand().passkit, site: b.brand().website }));
+  `;
+  const out = JSON.parse(execFileSync(process.execPath, ['-e', script], { cwd: path.join(__dirname, '..'), env: { ...process.env, BRAND: 'karakcruiser' } }).toString());
+  assert.equal(out.qr, 'KC:11111111-2222-4333-8444-555555555555');
+  assert.equal(out.back, '11111111-2222-4333-8444-555555555555');
+  assert.equal(out.b804, null, 'a Bistro 804 card is not a Karak Cruiser card');
+  assert.equal(out.lbm, null, 'a La Bottega card is not a Karak Cruiser card');
+  assert.match(out.serial, /^KC-[A-Z2-9]{10}$/);
+  assert.equal(out.phone, '+447700900123');
+  assert.equal(out.org, 'Karak Cruiser');
+  // their own colours (karakcruiser.com): the cream as the card, the brown as its ink
+  assert.equal(out.bg, 'rgb(232, 223, 205)');
+  assert.equal(out.fg, 'rgb(63, 52, 43)');
+  assert.equal(out.label, 'rgb(5, 104, 128)');
+  assert.equal(out.logoText, true, 'the logo carries the name');
+  assert.equal(out.header, 'POINTS');
+  // laid out as Orto's: first name left, last name right, the nine stamps on the banner
+  assert.deepEqual(out.fields, [['FIRST NAME', 'Test', undefined], ['LAST NAME', 'Person', 'PKTextAlignmentRight']]);
+  assert.equal(out.aux, 0);
+  assert.equal(out.cost, 9);
+  assert.equal(out.how, 'Show this pass when you buy a drink. Every drink earns a point, and 9 points earn a free drink.');
+  assert.equal(out.table, '/karakcruiser_members');
+  assert.equal(out.rpc, '/rpc/karakcruiser_adjust_member_points');
+  assert.equal(out.settings, '/karakcruiser_settings?key=eq.signup_url');
+  assert.deepEqual(out.themes, ['default']);
+  assert.equal(out.passkit, false, 'it never had PassKit cards');
+  assert.equal(out.site, 'https://karakcruiser.com');
+});
+
+test('the back of the card still says "coffee" for every cafe that has not set its own word', () => {
+  const { buildPassJson, settings } = require('../lib/pass');
+  const member = { id: '11111111-2222-4333-8444-555555555555', full_name: 'Test Person', points: 1, pass_serial: 'LBM-AAAAAAAAAA', pass_auth_token: 'a'.repeat(24), created_at: '2026-12-17T00:00:00Z' };
+  for (const key of [undefined, 'orto', 'bistro804']) {
+    const env = { ...(key ? { BRAND: key } : {}), APPLE_TEAM_ID: 'T', PASS_TYPE_ID: 'pass.x', PUBLIC_BASE_URL: 'https://x.test' };
+    const how = buildPassJson(member, settings(env)).storeCard.backFields.find((f) => f.key === 'how').value;
+    assert.match(how, /^Show this pass when you buy a coffee\. Every coffee earns a point, and (9|10) points earn a free drink\.$/, String(key));
+  }
+});
+
+test('the Karak Cruiser pages name no other cafe', async () => {
+  const { applyBrand } = await import('../scripts/build-brand.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'));
+  const repo = path.join(__dirname, '..');
+  fs.cpSync(path.join(repo, 'public'), path.join(root, 'public'), { recursive: true });
+  fs.cpSync(path.join(repo, 'brands'), path.join(root, 'brands'), { recursive: true });
+  applyBrand('karakcruiser', { root, log: () => {} });
+  const join = fs.readFileSync(path.join(root, 'public', 'join', 'index.html'), 'utf8');
+  assert.doesNotMatch(join, /bottega|orto|bistro/i);
+  assert.match(join, /Join Karak Cruiser loyalty/);
+  assert.match(join, /A stamp with every drink\. Nine stamps, and the next one's on us\./);
+  assert.match(join, /<img src="\/join\/logo\.png" alt="Karak Cruiser" width="172" height="176">/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8'), /bottega/i);
+  for (const f of ['join/logo.png', 'join/wallet-logo.png', 'join/stamps/default/strip-0.png', 'join/stamps/default/strip-9.png']) {
+    assert.ok(fs.existsSync(path.join(root, 'public', f)), f);
+  }
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('Karak Cruiser: its artwork is built, and its own address sends / to the sign-up page', () => {
+  const dir = path.join(__dirname, '..', 'brands', 'karakcruiser', 'pass-template');
+  for (const f of ['common/icon.png', 'common/icon@2x.png', 'common/icon@3x.png', 'common/logo.png', 'common/logo@2x.png', 'common/logo@3x.png', 'default/strip-plain@3x.png']) {
+    assert.ok(fs.existsSync(path.join(dir, f)), f);
+  }
+  for (let n = 0; n <= 9; n += 1) for (const x of ['', '@2x', '@3x']) assert.ok(fs.existsSync(path.join(dir, 'default', `strip-${n}${x}.png`)), `strip-${n}${x}.png`);
+  assert.ok(!fs.existsSync(path.join(dir, 'default', 'strip-10.png')), 'nine stamps, not ten');
+  const v = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
+  assert.ok(v.redirects.some((r) => r.source === '/' && r.destination === '/join/' && r.has && r.has[0].value === 'karakcruiser-loyalty.vercel.app'));
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'migrations', '014_karak_cruiser.sql'), 'utf8');
+  for (const t of ['karakcruiser_members', 'karakcruiser_scan_events', 'karakcruiser_pass_registrations']) {
+    assert.match(sql, new RegExp(`create table if not exists public\\.${t} `));
+    assert.match(sql, new RegExp(`create policy karakcruiser_tenant on public\\.${t} for all to anon`));
+  }
+  assert.doesNotMatch(sql, /public\.(bistro804_|orto_)|(bistro804|orto)_private/, 'no other cafe\'s tables');
+});

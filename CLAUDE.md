@@ -128,6 +128,18 @@ key-checked access. Deploy it from this checkout with
 `VERCEL_ORG_ID=... VERCEL_PROJECT_ID=<bistro804-loyalty's id> npx vercel deploy --prod --yes`
 (the linked project in `.vercel/` is Orto's).
 
+**Karak Cruiser** (Leeds, The Light) is the fourth, added 17 Dec 2026:
+`BRAND=karakcruiser`, Vercel project `karakcruiser-loyalty`
+(`prj_DoC7DdxAuF1FeJAHYhtDod34zC0M`), tables under `karakcruiser_` (migrations
+014 and 015) in its own Supabase project "Karak Cruiser Loyalty"
+(`wkawjsqudbkgunszwmit`, London), the same key-checked access. Deploy with the
+project id override and `--regions lhr1`. Two things in its brand.json are its
+own: `passStampFill`, because its stamp is its whole logo and not a square
+bean (the logo's share of the disc's width, proportions kept; unset keeps the
+bean's 0.62), and `purchaseWord` (`drink`), the word on the back of the card
+that reads "coffee" for every other cafe. Its `pass-art/` is drawn from the
+cafe's logo by `brands/karakcruiser/art-source/draw.py`.
+
 **Seasons.** A brand's artwork sets are the `strip-<theme>.png` files in its
 `pass-art/` (and an optional `logo-<theme>.png` beside each). `PASS_THEME=auto`
 picks one from `"seasons"` in its brand.json: `{ "theme", "from", "to" }` with

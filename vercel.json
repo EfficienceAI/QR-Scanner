@@ -91,6 +91,17 @@
       "permanent": false
     },
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "karakcruiser-loyalty.vercel.app"
+        }
+      ],
+      "destination": "/join/",
+      "permanent": false
+    },
+    {
       "source": "/upgrade",
       "destination": "/join/#upgrade",
       "permanent": false

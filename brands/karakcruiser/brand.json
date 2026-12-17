@@ -1,0 +1,20 @@
+{
+  "name": "Karak Cruiser",
+  "qrPrefix": "KC:",
+  "serialPrefix": "KC-",
+  "timezone": "Europe/London",
+  "phoneCountry": "44",
+  "countryCode": "GB",
+  "website": "https://karakcruiser.com",
+  "passFileName": "karak-cruiser",
+  "passDescription": "Karak Cruiser loyalty card",
+  "passBackgroundColor": "rgb(232, 223, 205)",
+  "passForegroundColor": "rgb(63, 52, 43)",
+  "passLabelColor": "rgb(5, 104, 128)",
+  "passStampFill": 0.8,
+  "purchaseWord": "drink",
+  "walletClassSuffix": "karakcruiser-loyalty",
+  "walletBackgroundHex": "#E8DFCD",
+  "dbPrefix": "karakcruiser_",
+  "passkit": false
+}

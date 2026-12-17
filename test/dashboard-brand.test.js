@@ -42,7 +42,7 @@ async function signedIn(handler) {
 const quiet = { getSeries: async () => [], getTotals: async () => ({ firstAt: null }) };
 
 test('each cafe\'s dashboard carries its own name, clock and reward', async () => {
-  const cafes = [[undefined, 'La Bottega Milanese', 'Europe/London', 9], ['orto', 'Orto', 'Asia/Dubai', 9], ['bistro804', 'Bistro 804', 'Europe/London', 10]];
+  const cafes = [[undefined, 'La Bottega Milanese', 'Europe/London', 9], ['orto', 'Orto', 'Asia/Dubai', 9], ['bistro804', 'Bistro 804', 'Europe/London', 10], ['karakcruiser', 'Karak Cruiser', 'Europe/London', 9]];
   for (const [key, name, tz, cost] of cafes) {
     const env = { ...BASE, ...(key ? { BRAND: key } : {}) };
     const h = createHandler({ env, db: { enabled: () => true }, loadMembers: async () => [], ...quiet });

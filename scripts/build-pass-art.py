@@ -37,6 +37,7 @@ import json
 BRAND_CFG = json.load(open(os.path.join(BASE, 'brand.json'), encoding='utf-8')) if BRAND else {}
 STAMPS = int(BRAND_CFG.get('redeemCost') or 9)          # stamps for a free drink: one strip image per balance, 0..STAMPS
 STAMP_LAYOUT = BRAND_CFG.get('passStampLayout') or ''   # 'sides': either side of a logo in the middle of the banner
+STAMP_FILL = float(BRAND_CFG.get('passStampFill') or 0)  # a stamp that is a whole logo: its share of the disc's width, proportions kept (unset: the bean's 0.62, squared)
 # A brand's themes are whatever strips it has: strip-default.png, strip-christmas.png,
 # strip-eid.png ... each becomes pass-template/<theme>/. A logo-<theme>.png beside
 # one is that season's logo.
@@ -108,7 +109,11 @@ def stamp_row(strip, filled, scale, bean):
         else:
             dd.ellipse(box, fill=(255, 255, 255, 8), outline=((240, 226, 200, 120) if sides else (255, 255, 255, 46)), width=ring)
     out = Image.alpha_composite(out, layer)
-    bean_img = bean.resize((int(diameter * 0.62), int(diameter * 0.62)), Image.LANCZOS)
+    if STAMP_FILL:
+        k = min(diameter * STAMP_FILL / bean.width, diameter * STAMP_FILL / bean.height)
+        bean_img = bean.resize((max(1, round(bean.width * k)), max(1, round(bean.height * k))), Image.LANCZOS)
+    else:
+        bean_img = bean.resize((int(diameter * 0.62), int(diameter * 0.62)), Image.LANCZOS)
     for i, (cx, cy) in enumerate(centres[:filled]):
         out.alpha_composite(bean_img, (int(cx - bean_img.width / 2), int(cy - bean_img.height / 2)))
     return out
