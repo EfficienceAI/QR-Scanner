@@ -4,6 +4,9 @@
  * GET /api/pass/:serial?t=<download token>        -> the signed .pkpass
  * GET /api/pass/:serial?t=<download token>&qr=1   -> an SVG QR code of the pass link (for desktop signups)
  * An Android browser is redirected to /api/gwallet/:serial (Google Wallet) instead.
+ * Instagram's browser on an iPhone (and Facebook's, Messenger's, Threads')
+ * cannot add a card to Apple Wallet, so there the card's own page is shown,
+ * with the way out to Safari. &here=1 sends the file regardless.
  *
  * The download token is per member and lives only in the link the signup
  * page shows; it is not the pass's authenticationToken.
@@ -12,6 +15,7 @@
 const members = require('../../lib/members');
 const passLib = require('../../lib/pass');
 const gwallet = require('../../lib/gwallet');
+const inApp = require('../../lib/in-app');
 const { send, query } = require('../../lib/wallet');
 
 /**
@@ -51,6 +55,15 @@ function createHandler(deps = {}) {
       return res.end();
     }
 
+    const via = inApp.builtInBrowser(ua) || 'browser';
+    if (!q.qr && !q.here && inApp.walletBlocked(ua)) {
+      console.log(JSON.stringify({ src: 'pass', event: 'shown_way_out', serial, via }));
+      res.statusCode = 302;
+      res.setHeader('Location', inApp.cardPage(serial, token, { google: (deps.gwallet || gwallet).settings(deps.env || process.env).enabled }));
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end();
+    }
+
     if (q.qr) {
       // The pkpass branch below refuses to build without PUBLIC_BASE_URL;
       // this branch returned before reaching that check, so with the variable
@@ -72,6 +85,7 @@ function createHandler(deps = {}) {
 
     try {
       const buf = await (deps.buildPkpass || passLib.buildPkpass)(member);
+      console.log(JSON.stringify({ src: 'pass', event: 'sent', serial, via }));
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/vnd.apple.pkpass');
       res.setHeader('Content-Disposition', `inline; filename="${require('../../lib/brand').brand().passFileName}.pkpass"`);

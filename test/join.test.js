@@ -5,9 +5,15 @@ const { createHandler, _internals } = require('../api/join');
 function res() { return { statusCode: 0, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = b ? JSON.parse(b) : null; } }; }
 function fakeDb() {
   const rows = [];
+  const registrations = [];
   return {
     rows,
+    registrations,
     enabled: () => true,
+    select: async (table, q) => {
+      const m = /pass_serial=eq\.(.+?)(&|$)/.exec(q);
+      return table === 'pass_registrations' && m ? registrations.filter((r) => r.pass_serial === decodeURIComponent(m[1])) : [];
+    },
     selectOne: async (table, q) => {
       let m;
       if ((m = /email_norm=eq\.(.+?)(&|$)/.exec(q))) { const e = decodeURIComponent(m[1]); return rows.find((r) => r.email === e) || null; }
@@ -18,7 +24,7 @@ function fakeDb() {
   };
 }
 
-test('join creates a member and answers with the pass link; a repeat gets no link', async () => {
+test('join creates a member and answers with the pass link; once the card is on a phone a repeat gets no link', async () => {
   _internals.hits.clear();
   const db = fakeDb();
   const h = createHandler({ db });
@@ -27,9 +33,10 @@ test('join creates a member and answers with the pass link; a repeat gets no lin
   assert.equal(r.statusCode, 201); assert.equal(r.body.ok, true); assert.equal(r.body.existing, false);
   assert.match(r.body.passUrl, /^\/api\/pass\/LBM-[A-Z2-9]{10}\?t=/);
   assert.equal(db.rows[0].email, 'yunus@example.com'); assert.equal(db.rows[0].phone, '+447700900123'); assert.equal(db.rows[0].consent_marketing, true);
+  db.registrations.push({ device_library_id: 'd1', pass_serial: db.rows[0].pass_serial, push_token: 't' });
   r = res(); await h({ method: 'POST', headers, body: { full_name: 'Yunus Tufail', email: 'yunus@example.com', phone: '07700900123' } }, r);
   assert.equal(r.statusCode, 200); assert.equal(r.body.existing, true);
-  assert.equal(r.body.passUrl, undefined, 'a repeat never gets the link straight back');
+  assert.equal(r.body.passUrl, undefined, 'a card in use never goes straight back');
   assert.equal(r.body.recovery, false, 'no Resend configured here: staff help instead');
   assert.equal(db.rows.length, 1, 'and still no duplicate row');
 });

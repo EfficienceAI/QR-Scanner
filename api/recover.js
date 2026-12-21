@@ -4,6 +4,8 @@
  * Lost your pass?
  *   POST /api/recover { email | phone }         -> a six-digit code goes to the email on the card
  *   POST /api/recover { email | phone, code }   -> the card's links, when the code is right
+ *   GET  /api/recover                           -> { codes: true | false }: does this cafe email codes yet?
+ *                                                  The sign-up page asks, so it never offers one that cannot come.
  *
  * The first call answers the same way whether or not anything matched, so
  * it cannot be used to find out whose number is on a card. Same rate limit
@@ -23,9 +25,10 @@ function createHandler(deps = {}) {
   const env = deps.env || process.env;
   return async function handler(req, res) {
     if (req.method === 'OPTIONS') return join(req, res);
-    if (req.method !== 'POST') { res.setHeader('Allow', 'POST, OPTIONS'); return send(res, 405, { ok: false, error: 'method_not_allowed' }, req); }
+    if (req.method === 'GET') return send(res, 200, { ok: true, codes: Boolean(db.enabled() && rec.settings(env).enabled) }, req);
+    if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST, OPTIONS'); return send(res, 405, { ok: false, error: 'method_not_allowed' }, req); }
     if (!db.enabled()) return send(res, 503, { ok: false, error: 'not_configured', message: 'The members database is not configured yet.' }, req);
-    if (!rec.settings(env).enabled) return send(res, 503, { ok: false, error: 'not_configured', message: 'Pass recovery is not switched on yet. Please ask a member of staff.' }, req);
+    if (!rec.settings(env).enabled) return send(res, 503, { ok: false, error: 'not_configured', message: 'We cannot email codes just yet. Go back and enter the same email and mobile number you signed up with, or ask a member of staff.' }, req);
     const now = deps.now ? deps.now() : Date.now();
     if (limited(clientKey(req), now)) return send(res, 429, { ok: false, error: 'rate_limited', message: 'Too many attempts. Please try again in a few minutes.' }, req);
 

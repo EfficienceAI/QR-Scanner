@@ -59,8 +59,21 @@
   .qr img { width: 180px; height: 180px; border-radius: 12px; background: #fff; padding: 8px; }
   .qr p { font-size: 13px; color: var(--text-2); text-align: center; line-height: 1.4; }
   .note { padding: 14px 16px; border-top: 1px solid var(--sep); font-size: 13px; color: var(--text-2); line-height: 1.45; }
+  /* "Already have a card?": a pill of its own under the button, not a line of small print. */
+  .lost { display: block; padding: 13px 20px; border: 1px solid var(--sep); border-radius: 28px; background: transparent; text-align: center; text-decoration: none; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.35; }
+  .lost span { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--text-2); }
+  .lost:active { background: var(--fill); }
+  /* The way out of an app's own browser. */
+  .steps { padding: 16px 18px 18px; }
+  .steps b { font-weight: 600; color: var(--text); }
+  .steps .q { font-size: 15px; font-weight: 600; }
+  .steps ol { list-style: none; counter-reset: s; display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .steps li { counter-increment: s; display: flex; gap: 12px; align-items: baseline; font-size: 15px; color: var(--text-2); line-height: 1.4; }
+  .steps li::before { content: counter(s); flex: 0 0 24px; height: 24px; line-height: 24px; border-radius: 50%; background: var(--fill-strong); color: var(--text); font-size: 13px; font-weight: 600; text-align: center; }
+  .steps svg { display: inline-block; vertical-align: -5px; margin: 0 2px; color: var(--text); }
   .alert { display: none; padding: 12px 20px; border-radius: 999px; background: rgba(255, 69, 58, 0.14); color: var(--red); font-size: 14px; font-weight: 500; }
   .alert.show { display: block; }
+  .alert.info { background: var(--fill); color: var(--text); }
 </style>
 </head>
 <body>
@@ -82,7 +95,7 @@
       </div>
       <button class="btn primary" id="submitBtn" type="submit">Get my pass</button>
       <p class="fine">By joining you agree to our <a href="https://www.labottegamilanese.co.uk/policies/terms-of-service" id="termsLink" target="_blank" rel="noopener">terms</a> and <a href="https://www.labottegamilanese.co.uk/policies/privacy-policy" id="privacyLink" target="_blank" rel="noopener">privacy policy</a>.</p>
-      <p class="fine">Already have a card? <a href="#" id="lostLink">Get it back</a></p>
+      <a class="lost" href="#" id="lostLink">Already have a card?<span id="lostHow">We’ll email you a code to get it back.</span></a>
     </div>
   </form>
 
@@ -122,6 +135,8 @@
       <div class="qr" id="qrBox"><img id="qrImg" alt="QR code linking to your pass"><p>Not on an iPhone right now? Scan this with your iPhone camera to add the pass.</p></div>
       <div class="note" id="androidNote" style="display:none">Android: Google Wallet support is coming. For now, keep your phone number handy and staff can find you.</div>
     </div>
+    <!-- Shown only inside an app's own browser (Instagram and the like). -->
+    <a class="btn primary" id="leaveBtn" href="#" style="display:none">Open in Safari</a>
     <a class="wallet-badge" id="walletBtn" href="#" aria-label="Add to Apple Wallet">
       <!-- Apple's official badge, used as supplied (Add to Apple Wallet Guidelines): no recolouring, no reshaping, clear space around it. -->
       <img src="/join/add-to-apple-wallet.svg" alt="Add to Apple Wallet" width="177" height="56">
@@ -131,6 +146,21 @@
       <!-- Google's official badge (en-GB), used as supplied per Google's Wallet brand guidelines. -->
       <img src="/join/add-to-google-wallet.svg" alt="Add to Google Wallet" width="203" height="56">
     </a>
+    <div id="leaveMore" style="display:none;flex-direction:column;gap:14px">
+      <div class="card steps" id="leaveSteps">
+        <div class="q" id="leaveQ">Did nothing open?</div>
+        <ol>
+          <li><span>Tap the three dots <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="three dots"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></svg> in the corner of this screen</span></li>
+          <li><span>Tap <b>Open in external browser</b></span></li>
+          <li><span>Tap <b id="leaveLast">Add to Apple Wallet</b></span></li>
+        </ol>
+      </div>
+      <a class="btn quiet" id="leaveBtn2" href="#" style="display:none">Open in Safari</a>
+      <button class="btn quiet" id="copyBtn" type="button">Copy the link to my card</button>
+      <p class="fine" id="copyText" style="display:none;word-break:break-all;-webkit-user-select:all;user-select:all"></p>
+      <p class="fine" id="leaveLater">You can come back any time. Enter the same email and mobile number and your card is still here.</p>
+      <p class="fine" id="tryHere"><a href="#" id="tryHereLink">Try adding it here anyway</a></p>
+    </div>
   </div>
 </div>
 
@@ -141,7 +171,61 @@
   var isAndroid = /Android/i.test(navigator.userAgent);
   var isIOS = !isAndroid && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
-  function showAlert(msg) { alertEl.textContent = msg; alertEl.classList.toggle('show', Boolean(msg)); }
+  // Instagram, Facebook, Messenger and Threads open links in a browser of
+  // their own, and on an iPhone it will not hand a card to Apple Wallet: the
+  // tap does nothing, or warns that the "connection is not secure", on a card
+  // Safari adds at once (since September 2026; lib/in-app.js has the story).
+  // So in there the card gets the way out to Safari, not a button that is dead.
+  // The same function as lib/in-app.js; test/in-app.test.js holds them together.
+  function builtInBrowser(ua) {
+    ua = String(ua || '');
+    var ios = !/Android/i.test(ua) && /iPhone|iPad|iPod/i.test(ua);
+    if (/Barcelona/i.test(ua)) return 'Threads';
+    if (/Instagram/i.test(ua)) return 'Instagram';
+    if (/MessengerForiOS|MessengerLite|Orca-Android/i.test(ua)) return 'Messenger';
+    if (/FBAN|FBAV|FB_IAB|IABMV/i.test(ua)) return 'Facebook';
+    if (/musical_ly|BytedanceWebview|trill_/i.test(ua)) return 'TikTok';
+    if (/Snapchat/i.test(ua)) return 'Snapchat';
+    if (ios && /GSA\//.test(ua)) return 'Google';
+    if (ios && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua)) return 'This app';
+    return '';
+  }
+  // A page saved to the Home Screen looks like an app's browser and is not one.
+  var appName = navigator.standalone ? '' : builtInBrowser(navigator.userAgent);
+  var walletBlocked = isIOS && /^(Instagram|Facebook|Messenger|Threads)$/.test(appName);
+
+  // How a tap leaves that browser. Instagram lets out only its own address for
+  // it; Facebook and Threads only a new window; TikTok and Snapchat nothing at
+  // all, so there the link is copied. Apps change this without notice, which
+  // is why the three dots are always spelled out underneath.
+  function wayOut(url) {
+    if (isAndroid) return { href: 'intent://' + url.replace(/^https?:\/\//, '') + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' + encodeURIComponent(url) + ';end' };
+    if (appName === 'Instagram') return { href: 'instagram://extbrowser/?url=' + encodeURIComponent(url) };
+    if (appName === 'TikTok' || appName === 'Snapchat') return null;
+    return { href: 'x-safari-' + url, window: appName === 'Facebook' || appName === 'Threads' };
+  }
+
+  // One card's own address: /join/?card=<serial>&t=<its link's token>&g=1 (g:
+  // this cafe has Google Wallet cards too). In an app's browser the finished
+  // step moves here, so "Open in external browser" opens the card itself and
+  // not an empty form.
+  function cardPage(data) {
+    var m = /^\/api\/pass\/([^?#\/]+)\?t=([^&#]+)$/.exec(String(data.passUrl || ''));
+    return m ? '/join/?card=' + m[1] + '&t=' + m[2] + (data.googleUrl ? '&g=1' : '') : null;
+  }
+  function cardFromAddress() {
+    var q = new URLSearchParams(location.search);
+    var serial = q.get('card') || '', token = q.get('t') || '';
+    if (!/^[A-Za-z0-9-]{4,64}$/.test(serial) || !/^[A-Za-z0-9_-]{16,128}$/.test(token)) return null;
+    return { byLink: true, isNew: q.get('new') === '1', passUrl: '/api/pass/' + serial + '?t=' + token, googleUrl: q.get('g') === '1' ? '/api/gwallet/' + serial + '?t=' + token : null };
+  }
+  function finish(data) {
+    var page = appName ? cardPage(data) : null;
+    if (page) location.replace(page + (data.existing ? '' : '&new=1'));
+    else showDone(data);
+  }
+
+  function showAlert(msg, info) { alertEl.textContent = msg; alertEl.classList.toggle('show', Boolean(msg)); alertEl.classList.toggle('info', Boolean(info)); }
   function mark(field, bad, msg) {
     var el = document.getElementById(field);
     el.classList.toggle('bad', bad);
@@ -190,14 +274,15 @@
         submitBtn.disabled = false; submitBtn.textContent = 'Get my pass';
         return;
       }
-      if (data.existing) {
-        // Already on a card: the link is only handed out against the emailed code.
+      if (data.existing && !data.passUrl) {
+        // Already on a card: the link is only handed out against the emailed
+        // code. (A card nobody has used yet does come with its link.)
         submitBtn.disabled = false; submitBtn.textContent = 'Get my pass';
         if (data.recovery) showCodeStep({ email: document.getElementById('email').value, phone: document.getElementById('phone').value }, data.hint);
         else showAlert(data.message || 'That email or mobile number is already on a card. Please ask a member of staff.');
         return;
       }
-      showDone(data);
+      finish(data);
     } catch (err) {
       showAlert('Network error. Please check your connection and try again.');
       submitBtn.disabled = false; submitBtn.textContent = 'Get my pass';
@@ -229,7 +314,20 @@
     var data = null; try { data = await resp.json(); } catch (err) { data = null; }
     return { ok: resp.ok && data && data.ok, data: data };
   }
-  document.getElementById('lostLink').addEventListener('click', function (e) { e.preventDefault(); showForm('lost'); });
+  // Codes are emailed only once the cafe has an address to send them from.
+  // Until then the pill says what does work, rather than promising an email.
+  var codesOn = true;
+  fetch('/api/recover').then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || d.codes !== false) return;
+    codesOn = false;
+    document.getElementById('lostHow').textContent = 'Enter the same details above to get it back.';
+  }).catch(function () { /* the pill keeps its wording, and the form explains itself */ });
+  document.getElementById('lostLink').addEventListener('click', function (e) {
+    e.preventDefault();
+    if (codesOn) { showForm('lost'); return; }
+    showAlert('Enter the same email and mobile number you signed up with, then tap Get my pass.', true);
+    document.getElementById('email').focus();
+  });
   document.getElementById('lostBack').addEventListener('click', function (e) { e.preventDefault(); showForm('join'); });
   lostForm.addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -264,7 +362,7 @@
       btn.disabled = false; btn.textContent = 'Confirm code';
       if (!r.ok) { alertCode.textContent = (r.data && r.data.message) || 'That code is not right.'; alertCode.classList.add('show'); return; }
       codeForm.style.display = 'none';
-      showDone(r.data);
+      finish(r.data);
     } catch (err) { btn.disabled = false; btn.textContent = 'Confirm code'; alertCode.textContent = 'Network error. Please try again.'; alertCode.classList.add('show'); }
   });
 
@@ -275,11 +373,13 @@
     // never render an empty Add to Wallet button, so show the fallback.
     if (data.existing && !data.passUrl) { showExisting(data); return; }
     var first = String((data.member && data.member.name) || '').split(' ')[0];
-    document.getElementById('helloName').textContent = data.existing ? ('Welcome back' + (first ? ', ' + first : '')) : ('You’re in' + (first ? ', ' + first : ''));
+    var points = Number(data.member && data.member.points) || 0;
+    document.getElementById('helloName').textContent = data.byLink ? (data.isNew ? 'You’re in' : 'Your card is ready')
+      : data.existing ? ('Welcome back' + (first ? ', ' + first : '')) : ('You’re in' + (first ? ', ' + first : ''));
     var hasGoogle = Boolean(data.googleUrl);
     var walletName = isAndroid && hasGoogle ? 'Google Wallet' : 'Apple Wallet';
     document.getElementById('helloSub').textContent = data.existing
-      ? 'Here is your card again, with your points. Add it to ' + walletName + ' below.'
+      ? 'Here is your card again' + (points ? ', with your points' : '') + '. Add it to ' + walletName + ' below.'
       : 'Add your card to ' + walletName + ' and show it at the counter to collect stamps.';
     var walletBtn = document.getElementById('walletBtn');
     walletBtn.href = data.passUrl;
@@ -296,9 +396,59 @@
       qrBox.classList.add('show');
     }
     document.getElementById('androidNote').style.display = isAndroid && !hasGoogle ? 'block' : 'none';
+    showWayOut(data, walletName);
     form.style.display = 'none';
     document.getElementById('done').classList.add('show');
     window.scrollTo(0, 0);
+  }
+
+  // Inside an app's own browser: the way out to a real one, with the card.
+  function showWayOut(data, walletName) {
+    var page = appName ? cardPage(data) : null;
+    var more = document.getElementById('leaveMore');
+    if (!page) { more.style.display = 'none'; return; }
+    var url = location.origin + page;
+    var out = wayOut(url);
+    var browserName = isAndroid ? 'your browser' : 'Safari';
+    var main = document.getElementById('leaveBtn'), second = document.getElementById('leaveBtn2');
+    [main, second].forEach(function (b) {
+      b.textContent = 'Open in ' + browserName;
+      if (!out) return;
+      b.href = out.href;
+      if (out.window) b.onclick = function (e) { e.preventDefault(); window.open(out.href, '_blank'); };
+    });
+    if (walletBlocked) {
+      // No Apple badge here: it would be a button that does nothing.
+      document.getElementById('helloSub').textContent = appName + ' can’t add cards to Apple Wallet, so open yours in Safari.';
+      document.getElementById('walletBtn').style.display = 'none';
+      document.getElementById('passHint').style.display = 'none';
+      main.style.display = 'inline-flex';
+      document.getElementById('tryHereLink').href = data.passUrl + '&here=1';
+    } else {
+      document.getElementById('leaveQ').textContent = 'If the card doesn’t open, use ' + browserName;
+      second.style.display = out ? 'inline-flex' : 'none';
+      document.getElementById('tryHere').style.display = 'none';
+    }
+    document.getElementById('leaveLast').textContent = 'Add to ' + walletName;
+    more.style.display = 'flex';
+    document.getElementById('copyBtn').onclick = function () { copyLink(url, browserName); };
+  }
+  function copyLink(url, browserName) {
+    var btn = document.getElementById('copyBtn');
+    var said = function (ok) {
+      btn.textContent = ok ? 'Copied. Now paste it into ' + browserName : 'Hold the link below to copy it';
+      var shown = document.getElementById('copyText');
+      shown.textContent = url; shown.style.display = ok ? 'none' : 'block';
+    };
+    var byHand = function () {
+      var box = document.createElement('textarea');
+      box.value = url; box.setAttribute('readonly', ''); box.style.position = 'fixed'; box.style.opacity = '0';
+      document.body.appendChild(box); box.select(); box.setSelectionRange(0, url.length);
+      var ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      document.body.removeChild(box); said(ok);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { said(true); }, byHand);
+    else byHand();
   }
 
   function showExisting(data) {
@@ -314,6 +464,12 @@
     document.getElementById('done').classList.add('show');
     window.scrollTo(0, 0);
   }
+
+  // Arriving on one card's own address: straight to the finished step.
+  (function cardEntry() {
+    var card = cardFromAddress();
+    if (card) showDone(card);
+  })();
 
   // /upgrade (vercel.json sends it here) opens straight on "get your card
   // back", retitled: email or number, a code, the new card with the points.
