@@ -11,6 +11,9 @@
     "api/admin/passkit-retire.js": {
       "maxDuration": 60
     },
+    "api/admin/card-email.js": {
+      "maxDuration": 60
+    },
     "api/loyalty.js": {
       "maxDuration": 60
     },

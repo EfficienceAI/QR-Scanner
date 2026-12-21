@@ -27,7 +27,8 @@ not assessed there, so a new one surfaces by itself.
 
 One external service beyond PassKit, Supabase and Google Wallet: **Resend**,
 called over `fetch` (no npm package) to email a recovery code when someone
-has lost their pass. Without `RESEND_API_KEY` and `RESEND_FROM` the recovery
+has lost their pass, and by hand to take people to a card they signed up for
+and never got (`api/admin/card-email.js`). Without `RESEND_API_KEY` and `RESEND_FROM` the recovery
 path simply turns itself off and the signup page says to ask a member of
 staff, so nothing else breaks.
 
@@ -69,6 +70,9 @@ Three systems hold data:
 | `lib/dashboard-data.js` | What the dashboard reads: the members copy, the lists, the trends, the history |
 | `api/qr.js` | `/qr`, the address the printed sign-up QR code carries: a redirect to wherever the sign-up page is now, and the code's own picture (see "The sign-up QR code") |
 | `api/admin/signup-link.js` | Where that code leads: read it, change it, put it back (admin secret) |
+| `api/admin/card-email.js` | Emails the people who signed up and never got their card onto a phone. Counts them unless told `apply: true`, and then needs `max`, the number somebody agreed to (admin secret) |
+| `lib/card-email.js` | Who gets that email, its words, and why nobody gets two: a `card-email:<member id>` row in `settings`, written before the email goes |
+| `lib/email-look.js` | How every email looks: the cafe's logo on its card's colours, from `brand.json` |
 | `public/operator/index.html` | The page for that: the code to download and a form to change where it leads. For whoever runs the system, not the shop; nothing links to it |
 | `lib/signup-link.js` | The link, the check on an address, and the saved value with its fallbacks |
 | `api/gwallet/[serial].js` | The Google Wallet "save" link for a member |
@@ -101,7 +105,7 @@ Three systems hold data:
 | `docs/NATIVE-PASSES.md` | Setup guide and the list of placeholders for the native pass system |
 | `supabase/migrations/*.sql` | Table, indexes, RLS and the two RPCs the stats read; `010` adds `members.passkit_retired_at` |
 | `test/*.test.js` | `node --test`, no test framework |
-| `vercel.json` | `outputDirectory: public`, a `buildCommand` that runs `scripts/build-brand.mjs` (nothing at all without `BRAND`; having one also suppresses framework detection), 60s `maxDuration` for the backfill, the import, the retire action, the scanner, the dashboard, the pass routes and the cron, `includeFiles` so the pass routes and the cron get the templates (every cafe's) and the certificates, the host-scoped redirect of `/` to `/join/`, the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`, `/qr` to `api/qr.js` (the address in the printed sign-up code), and `crons`, the season nudge's timer. The dev server reads this file, so `npm run verify` covers the redirects and the rewrite; it ignores `crons`, which only Vercel runs (`test/cron-season.test.js` checks the entry) |
+| `vercel.json` | `outputDirectory: public`, a `buildCommand` that runs `scripts/build-brand.mjs` (nothing at all without `BRAND`; having one also suppresses framework detection), 60s `maxDuration` for the backfill, the import, the retire action, the card email, the scanner, the dashboard, the pass routes and the cron, `includeFiles` so the pass routes and the cron get the templates (every cafe's) and the certificates, the host-scoped redirect of `/` to `/join/`, the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`, `/qr` to `api/qr.js` (the address in the printed sign-up code), and `crons`, the season nudge's timer. The dev server reads this file, so `npm run verify` covers the redirects and the rewrite; it ignores `crons`, which only Vercel runs (`test/cron-season.test.js` checks the entry) |
 
 ## A second cafe (`BRAND`)
 

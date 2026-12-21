@@ -269,6 +269,9 @@ function postgrestFilter(url) {
     if (k === 'select' || k === 'limit' || k === 'on_conflict' || k === 'order' || k === 'offset') continue;
     let m;
     if ((m = /^gt\.(.*)$/.exec(v))) { out.push([k, (row) => String(row[k] ?? '') > m[1]]); continue; }
+    if ((m = /^lt\.(.*)$/.exec(v))) { const than = m[1]; out.push([k, (row) => Date.parse(row[k]) < Date.parse(than)]); continue; }
+    if (v === 'is.null') { out.push([k, (row) => row[k] === null || row[k] === undefined]); continue; }
+    if (v === 'not.is.null') { out.push([k, (row) => row[k] !== null && row[k] !== undefined]); continue; }
     if ((m = /^eq\.(.*)$/.exec(v))) out.push([k, (row) => String(row[k] ?? '') === m[1]]);
     else if ((m = /^in\.\((.*)\)$/.exec(v))) { const set = m[1].split(',').map((s) => s.replace(/^"|"$/g, '')); out.push([k, (row) => set.includes(String(row[k] ?? ''))]); }
   }
@@ -398,9 +401,16 @@ function installMockFetch() {
         const rows = Array.isArray(body) ? body : [body];
         for (const r of rows) {
           const had = SETTINGS.find((x) => x.key === r.key);
+          // A plain insert of a key that is there is refused, as Postgres does: one email per person rests on it.
+          if (had && !prefer.includes('merge-duplicates')) return reply(409, { code: '23505', message: 'duplicate key value violates unique constraint' });
           if (had) Object.assign(had, r); else SETTINGS.push({ ...r });
         }
         return reply(201, prefer.includes('return=representation') ? rows : '');
+      }
+      if (method === 'PATCH') {
+        const hit = SETTINGS.filter(where);
+        hit.forEach((r) => Object.assign(r, body));
+        return reply(200, prefer.includes('return=representation') ? hit : '');
       }
       if (method === 'DELETE') {
         for (let i = SETTINGS.length - 1; i >= 0; i -= 1) if (where(SETTINGS[i])) SETTINGS.splice(i, 1);
@@ -1002,6 +1012,31 @@ async function selftest(base) {
   check('and it can be put back to this site\'s own page', back.status === 200 && back.body.custom === false && go.to === ownPage && !SETTINGS.length, 'HTTP ' + back.status + ' -> ' + go.to);
   const operatorPage = await realFetch(base + '/operator/');
   check('the page for changing it is served', operatorPage.status === 200 && (await operatorPage.text()).includes('Sign-up QR code'), 'HTTP ' + operatorPage.status);
+  }
+
+  console.log('\n  The email that takes people to a card they never got');
+  {
+  const mailIt = async (body, headers = admin) => {
+    const r = await realFetch(base + '/api/admin/card-email', { method: 'POST', headers, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  await realFetch(base + '/api/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ full_name: 'no card yet', email: 'nocard@example.com', phone: '07700 900777' }) });
+  const person = NATIVE.find((m) => m.email === 'nocard@example.com');
+  const only = person ? [person.id] : [];
+  const emails = EMAILS.length;
+  check('it cannot be asked without the admin secret', (await mailIt({ only }, { 'content-type': 'application/json' })).status === 401);
+  const look = await mailIt({ only });
+  check('asked plainly it counts, shows the one email, and sends nothing', look.status === 200 && look.body.waiting === 1 && look.body.applied === false && String(look.body.email && look.body.email.text).startsWith('Hi No,') && EMAILS.length === emails,
+    'HTTP ' + look.status + ' ' + JSON.stringify(look.body).slice(0, 200));
+  check('it will not send without being told how many it may go to', (await mailIt({ only, apply: true })).status === 400 && EMAILS.length === emails);
+  const went = await mailIt({ only, apply: true, max: 1 });
+  const mail = EMAILS[EMAILS.length - 1] || {};
+  check('then it goes, once, to that person', went.status === 200 && went.body.sent === 1 && went.body.left === 0 && EMAILS.length === emails + 1 && String(mail.to) === 'nocard@example.com', JSON.stringify(went.body).slice(0, 200));
+  const inMail = /href="([^"]+)"/.exec(mail.html || '');
+  const page = inMail ? await realFetch(inMail[1].replace(/&amp;/g, '&')) : { status: 0 };
+  check('its button opens the card\'s own page on this site', page.status === 200 && inMail[1].startsWith(base + '/join/?card=' + person.pass_serial), String(inMail && inMail[1]).slice(0, 120));
+  const again = await mailIt({ only, apply: true, max: 1 });
+  check('asked again, nobody gets a second one', again.status === 200 && again.body.waiting === 0 && again.body.sent === 0 && EMAILS.length === emails + 1, JSON.stringify(again.body).slice(0, 200));
   }
 
   console.log(`\n  ${passed} passed, ${failures.length} failed\n`);
