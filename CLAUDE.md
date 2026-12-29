@@ -66,7 +66,7 @@ Three systems hold data:
 | `api/dashboard.js` | The owner's dashboard API: sign-in, customers, history, trends, and a points change (see "The owner's dashboard") |
 | `public/dashboard/index.html` | The owner's dashboard page: one file, no framework, text through `textContent` only |
 | `lib/dashboard-auth.js` | The dashboard's PIN sign-in, session cookie and wrong-PIN brake |
-| `lib/dashboard-data.js` | What the dashboard reads: the members copy, the lists, the trends, the history |
+| `lib/dashboard-data.js` | What the dashboard reads: the members copy, each customer's visits beside it, the lists, the trends, the history |
 | `api/gwallet/[serial].js` | The Google Wallet "save" link for a member |
 | `api/u/[pid].js` | `/u/:pid`, the link on the back of the old PassKit pass: one tap from the old card to the new one |
 | `lib/passkit.js` | PassKit Membership REST client (JWT signed per request) |
@@ -95,7 +95,7 @@ Three systems hold data:
 | `scripts/selfsigned-cert.js` | A throwaway certificate, so the pass suite and the dev server can sign without the real one |
 | `certs/AppleWWDRCAG4.pem` | Apple's public WWDR intermediate, needed to sign passes |
 | `docs/NATIVE-PASSES.md` | Setup guide and the list of placeholders for the native pass system |
-| `supabase/migrations/*.sql` | Table, indexes, RLS and the two RPCs the stats read; `010` adds `members.passkit_retired_at` |
+| `supabase/migrations/*.sql` | Table, indexes, RLS and the two RPCs the stats read; `010` adds `members.passkit_retired_at`; `016` adds `member_visits`, which the dashboard's customer list reads |
 | `test/*.test.js` | `node --test`, no test framework |
 | `vercel.json` | `outputDirectory: public`, an **empty** `buildCommand` (which also suppresses framework detection), 60s `maxDuration` for the backfill, the import, the retire action, the scanner, the dashboard, the pass routes and the cron, `includeFiles` so the pass routes get the template and the certificates, the host-scoped redirect of `/` to `/join/`, the two addresses the upgrade flow is made of: `/upgrade` to the signup page's recovery form and `/u/:pid` to `api/u/[pid].js`, and `crons`, the season nudge's timer. The dev server reads this file, so `npm run verify` covers the redirects and the rewrite; it ignores `crons`, which only Vercel runs (`test/cron-season.test.js` checks the entry) |
 
@@ -238,12 +238,42 @@ The scanner page only links to it.
   "Stamps given" and it moves the customer's last-visit date, exactly as a
   stamp at the till does.
 - **The customer list is a copy, up to a minute old.** `loadMembers` walks
-  `members` once (keyset, 1,000 a page, eleven columns, never a token) and
+  `members` once (keyset, 1,000 a page, twelve columns, never a token) and
   keeps it for sixty seconds per instance; search, sorting, totals and the
-  sign-up trend are JavaScript over that copy, so there is no SQL to add in
-  each cafe's database. For a customer still on a PassKit card the balance
-  shown is our mirror of PassKit's, as of their last scan. Past a few tens of
-  thousands of customers this wants a database function instead.
+  sign-up trend are JavaScript over that copy. For a customer still on a
+  PassKit card the balance shown is our mirror of PassKit's, as of their last
+  scan. Past a few tens of thousands of customers this wants a database
+  function instead.
+- **The Customer list tab is the same view with every column.** It asks
+  `view=customers` for a hundred at a time and shows first name, last name,
+  email, mobile, points, visits, free drinks, last visit, joined, and what
+  they answered about offers and news. No column is hidden on a phone: the
+  table scrolls sideways under a first column that stays put. Yunus asked for
+  it on 29 Dec 2026 ("a list format of all the customers with their data").
+  The name is split at the first space, because the sign-up page asks for one
+  name field.
+- **A visit is a day they were given a stamp or claimed a free drink**, on the
+  shop's clock, wherever the stamp was added (till or dashboard). Two scans in
+  a day are one visit; a lookup or points taken off is none. The counts come
+  from `member_visits`, a function in the cafe's database that `loadMembers`
+  calls once beside the walk (migration `016`): it answers with one JSON value
+  for every customer, found under either id they have had. This is the one
+  thing the dashboard needs SQL for, because counting the scan history by
+  customer a page at a time would be dozens of requests. Where the function
+  is not there, or does not answer, the three columns are `null` and the page
+  shows a dash and says so: never a 0 nobody counted. A customer missing from
+  an answer that did arrive has 0, which is known.
+- **The last stamp is the later of the row's date and the history's.**
+  `members.last_visit_at` has only been kept since the cards became ours, so
+  a customer whose last stamp was on the earlier card had none and read
+  "Never" beside a history that showed the stamp. `withVisits` moves the date
+  in the copy up to the newest `add` in the history, and the one-customer
+  view does the same from the history it has just read. Nothing is written
+  back to `members`.
+- **"Offers and news" has three answers, not two.** Yes or No is what they
+  ticked on the sign-up page. A customer who was never asked there (moved
+  over from the earlier card, or added by staff) is "Not asked": the column
+  is `false` for them too, and that is not a no.
 - **An imported customer has no join date.** Their `created_at` is the day of
   the import, so they are never counted as a sign-up and the page says
   "Earlier card".
@@ -292,8 +322,9 @@ npm run audit    # npm audit against the advisories we have assessed
 `npm run dev` runs `scripts/dev-server.mjs`, which serves `public/` and
 dispatches `/api/*` to the same handlers Vercel runs. Its `--mock` backend
 stubs PassKit and Supabase in memory, so no credentials are needed and no real
-balance moves. The mock reimplements the two reporting RPCs in JavaScript, so
-it proves the page and the API but **not** the SQL in the migrations.
+balance moves. The mock reimplements the two reporting RPCs and `member_visits`
+in JavaScript, so it proves the page and the API but **not** the SQL in the
+migrations.
 
 Alternatively edit `public/index.html` and open it directly, or deploy to
 Vercel (push to deploy). The camera needs a secure context: an `https://`
