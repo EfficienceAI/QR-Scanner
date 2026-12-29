@@ -61,22 +61,28 @@ test('a cafe\'s customers are read from its own table with its own access key, a
   function world(key) {
     const asked = [];
     const env = { ...BASE, BRAND: key };
-    const fetchImpl = async (url, init) => { asked.push({ url: String(url), key: init.headers['x-tenant-key'] }); return { ok: true, status: 200, text: async () => '[]' }; };
+    const fetchImpl = async (url, init) => { asked.push({ url: String(url), key: init.headers['x-tenant-key'], body: init.body }); return { ok: true, status: 200, text: async () => '[]' }; };
     return { asked, h: createHandler({ env, db: createDb({ fetchImpl, env }), ...quiet }) };
   }
   data.dropCache();
   const bistro = world('bistro804');
   assert.equal((await call(bistro.h, { url: '/api/dashboard?view=customers', cookie: await signedIn(bistro.h) })).status, 200);
   assert.ok(bistro.asked.length > 0);
+  // Two things are read for the list: the customers, and what the scan history says about each of them
+  // (their visits), which the cafe's own function counts on the cafe's own clock.
+  const own = (a, p) => a.url.startsWith(`https://x.test/rest/v1/${p}members?`) || a.url === `https://x.test/rest/v1/rpc/${p}member_visits`;
+  const visits = (w, p) => w.asked.filter((a) => a.url.endsWith(`/rpc/${p}member_visits`)).map((a) => JSON.parse(a.body));
   for (const a of bistro.asked) {
-    assert.ok(a.url.startsWith('https://x.test/rest/v1/bistro804_members?'), a.url);
+    assert.ok(own(a, 'bistro804_'), a.url);
     assert.equal(a.key, 'tenant-key');
   }
+  assert.deepEqual(visits(bistro, 'bistro804_'), [{ tz: 'Europe/London' }]);
   // straight after, in the same process: Orto must not be handed Bistro's customers from the kept copy
   const orto = world('orto');
   assert.equal((await call(orto.h, { url: '/api/dashboard?view=customers', cookie: await signedIn(orto.h) })).status, 200);
   assert.ok(orto.asked.length > 0, 'Orto read its own table rather than the copy kept for Bistro');
-  for (const a of orto.asked) assert.ok(a.url.startsWith('https://x.test/rest/v1/orto_members?'), a.url);
+  for (const a of orto.asked) assert.ok(own(a, 'orto_'), a.url);
+  assert.deepEqual(visits(orto, 'orto_'), [{ tz: 'Asia/Dubai' }], 'a day at Orto is a day in Dubai');
   data.dropCache();
 });
 
@@ -134,6 +140,7 @@ test('BRAND=bistro804 in a fresh process: trends, history and a points change al
   assert.deepEqual(out.asked, [
     '/rest/v1/bistro804_members tenant-key',
     '/rest/v1/bistro804_scan_events tenant-key',
+    '/rest/v1/rpc/bistro804_member_visits tenant-key',
     '/rest/v1/rpc/bistro804_scan_series tenant-key',
     '/rest/v1/rpc/bistro804_scan_totals tenant-key',
   ]);
@@ -171,5 +178,27 @@ test('every function that chooses a card\'s artwork is deployed with each cafe\'
     const files = String((v.functions[fn] || {}).includeFiles || '');
     assert.match(files, /brands/, fn);
     assert.match(files, /pass-template/, fn);
+  }
+});
+
+test('every cafe with its own tables has its own member_visits, over those tables and on its own clock', () => {
+  // lib/brand.js turns /rpc/member_visits into /rpc/<prefix>member_visits, so each cafe's database needs its copy
+  // (016 is La Bottega's, unprefixed). Without it that cafe's customer list shows a dash for visits.
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { BRANDS } = require('../lib/brand');
+  const dir = path.join(__dirname, '..', 'supabase', 'migrations');
+  const sql = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  assert.ok(Object.keys(BRANDS).length >= 3);
+  for (const [key, b] of Object.entries(BRANDS)) {
+    const p = b.dbPrefix;
+    assert.ok(p, `${key} has a table prefix`);
+    const m = new RegExp(`create or replace function public\\.${p}member_visits\\(tz text default '([^']+)'\\)([\\s\\S]*?)\\$\\$;`).exec(sql);
+    assert.ok(m, `${key}: no ${p}member_visits in the migrations`);
+    assert.equal(m[1], b.timezone, `${key}: its own clock is the default`);
+    assert.ok(m[2].includes(`public.${p}members m`) && m[2].includes(`public.${p}scan_events e`), `${key}: reads its own tables`);
+    assert.ok(!/public\.(members|scan_events)\b/.test(m[2]), `${key}: and nobody else's`);
+    assert.ok(sql.includes(`grant execute on function public.${p}member_visits(text) to anon, service_role;`), `${key}: its site can call it`);
+    assert.ok(sql.includes(`revoke all on function public.${p}member_visits(text) from public, authenticated;`), `${key}: and nobody signed in as anyone else`);
   }
 });
