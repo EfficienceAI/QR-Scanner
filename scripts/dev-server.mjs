@@ -184,7 +184,8 @@ function seedDemo() {
       phone: `+447700${String(900000 + i)}`, points: 0, status: 'active', source: imported ? 'passkit-import' : 'join',
       // No PassKit id on purpose: a change made on the demo dashboard then takes our own path, which the mock holds in full.
       passkit_member_id: null, pass_serial: `${CAFE.serialPrefix}DEMO${String(i).padStart(4, '0')}`, pass_auth_token: 'demo-token-' + i, download_token: 'demo-dl-' + i,
-      consent_marketing: false, created_at: created, updated_at: created, pass_updated_at: created, last_visit_at: null,
+      // Two in five of the sign-up page's customers ticked "offers and news"; nobody from the earlier card was asked.
+      consent_marketing: !imported && i % 5 < 2, created_at: created, updated_at: created, pass_updated_at: created, last_visit_at: null,
     };
     const visits = Math.floor(rnd() * rnd() * 26);
     const span = imported ? HISTORY_DAYS - 2 : joinedAgo;
@@ -252,6 +253,36 @@ function mockTotals({ tz }) {
     first_at: dates[0] || null,
     live_since: live[0] || null,
   }];
+}
+
+/**
+ * member_visits (migration 016), in JavaScript: what the scan history says
+ * about each customer, { "<member id>": [visits, free drinks, last stamp,
+ * last visit] }. A stand-in like the two above: it is NOT the SQL.
+ */
+function mockVisits({ tz = 'Europe/London' } = {}) {
+  const T = require(path.join(ROOT, 'lib', 'time.js'));
+  const owner = new Map();
+  for (const m of NATIVE) {
+    owner.set(String(m.id), m.id);
+    if (m.passkit_member_id) owner.set(String(m.passkit_member_id), m.id);
+  }
+  const per = new Map();
+  const newer = (a, b) => (!a || Date.parse(b) > Date.parse(a) ? b : a);
+  for (const r of LEDGER) {
+    if (r.action !== 'add' && r.action !== 'redeem') continue;
+    const id = owner.get(String(r.member_id || ''));
+    if (!id) continue;
+    if (!per.has(id)) per.set(id, { days: new Set(), redeems: 0, lastAdd: null, lastAt: null });
+    const g = per.get(id);
+    g.days.add(T.dateKey(T.localParts(new Date(r.occurred_at), tz)));
+    if (r.action === 'redeem') g.redeems += 1;
+    if (r.action === 'add') g.lastAdd = newer(g.lastAdd, r.occurred_at);
+    g.lastAt = newer(g.lastAt, r.occurred_at);
+  }
+  const out = {};
+  for (const [id, g] of per) out[id] = [g.days.size, g.redeems, g.lastAdd, g.lastAt];
+  return out;
 }
 
 // In-memory native members, for the signup page and the pass web service.
@@ -353,6 +384,7 @@ function installMockFetch() {
     // ---- PostgREST
     if (p.startsWith('/rest/v1/rpc/scan_series')) return reply(200, mockSeries(body));
     if (p.startsWith('/rest/v1/rpc/scan_totals')) return reply(200, mockTotals(body));
+    if (p.startsWith('/rest/v1/rpc/member_visits')) return reply(200, mockVisits(body || {}));
     if (p.startsWith('/rest/v1/scan_events') && (init.method || 'GET').toUpperCase() === 'GET' && url.searchParams.has('action')) {
       // The dashboard's history: action=in.(...), newest first, limit and offset, whole rows.
       const where = postgrestFilter(url);
@@ -854,6 +886,22 @@ async function selftest(base) {
   check('a PassKit card is changed in PassKit and our copy follows',
     dp.status === 200 && MEMBERS.M1000000000 && dp.body.points === MEMBERS.M1000000000.points && imported.points === dp.body.points,
     `HTTP ${dp.status} ${JSON.stringify(dp.body)} passkit=${MEMBERS.M1000000000 && MEMBERS.M1000000000.points} ours=${imported.points}`);
+
+  // The Customer list tab: the same view as the Customers tab, a hundred to a
+  // page, each row with what the scan history says about that customer
+  // (member_visits, which the mock answers in JavaScript).
+  const sheetRes = await realFetch(base + '/api/dashboard?view=customers&filter=all&size=100&sort=visits', { headers: { cookie: login.cookie } });
+  const sheet = await sheetRes.json();
+  const sheetRows = Array.isArray(sheet.rows) ? sheet.rows : [];
+  const mine = sheetRows.find((r) => r.id === native.id);
+  check('the customer list has each customer\'s name in two parts, their visits and what they said about offers',
+    sheetRes.status === 200 && sheet.size === 100 && Boolean(mine) && `${mine.first} ${mine.last}`.trim() === mine.name && mine.visits >= 1 && typeof mine.redeems === 'number' && Boolean(mine.lastSeen) && typeof mine.marketing === 'boolean',
+    `HTTP ${sheetRes.status} ${JSON.stringify(mine)}`);
+  const importedRow = sheetRows.find((r) => r.id === imported.id);
+  check('a customer from the earlier card was never asked about offers, which is not a no',
+    Boolean(importedRow) && importedRow.marketing === null && importedRow.joined === null, JSON.stringify(importedRow));
+  check('sorted by visits, the most come first',
+    sheetRows.length > 1 && sheetRows.every((r, i, a) => i === 0 || a[i - 1].visits >= r.visits), JSON.stringify(sheetRows.map((r) => r.visits).slice(0, 10)));
 
   // A whole batch dropping to zero is what a dead points column looks like
   // from the endpoint's side: every value readable, nothing unreadable, and

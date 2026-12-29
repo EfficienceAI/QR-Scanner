@@ -313,7 +313,7 @@ test('customers: search, the four lists, sorting, and no secrets in a row', () =
   const page = list({ size: 2, page: 2 });
   assert.deepEqual([page.total, page.rows.length], [3, 1]);
   const row = list({ q: 'marco' }).rows[0];
-  assert.deepEqual(Object.keys(row).sort(), ['active', 'email', 'id', 'imported', 'joined', 'lastVisit', 'name', 'phone', 'points']);
+  assert.deepEqual(Object.keys(row).sort(), ['active', 'email', 'first', 'id', 'imported', 'joined', 'last', 'lastSeen', 'lastVisit', 'marketing', 'name', 'phone', 'points', 'redeems', 'visits']);
   assert.equal(row.joined, null, 'an import date is not offered as the day they joined');
   assert.ok(!data._internals.COLUMNS.includes('token'), 'the pass tokens are never read');
   assert.deepEqual(data.standing(MEMBERS, { redeemCost: 9, now }), { customers: 3, pointsHeld: 15, rewardReady: 1, visited30: 1 });
@@ -452,4 +452,153 @@ test('the page: text only ever through textContent, SVG icons, no outside script
   assert.ok(!/\b99\b/.test(html), 'the per-change limit comes from the server (maxDelta), not a number in the page');
   const scanner = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(scanner.includes('href="/dashboard/"'), 'the scanner links to the dashboard and nothing more');
+});
+
+// --- the Customer list tab -----------------------------------------------------
+// Yunus, 29 Dec 2026: "make the admin dashboard also show a list format of all
+// the customers with their data (eg first last full name, email, phone, points,
+// last visit, amount of visits etc ... so another tab".
+const copyOf = () => MEMBERS.map((m) => ({ ...m }));
+async function quiet(fn) {
+  const log = console.log; console.log = () => {};
+  try { return await fn(); } finally { console.log = log; }
+}
+
+test('customer list: the name in two parts, and what they answered about offers and news', () => {
+  assert.deepEqual(data.nameParts('  Mary  Jane Smith '), { first: 'Mary', last: 'Jane Smith' });
+  assert.deepEqual(data.nameParts('Cher'), { first: 'Cher', last: '' });
+  assert.deepEqual(data.nameParts(null), { first: '', last: '' });
+  const c = (m) => data.customer({ id: uuid(9), full_name: 'Ada Byron King', source: 'join', ...m });
+  assert.deepEqual([c({}).first, c({}).last, c({}).name], ['Ada', 'Byron King', 'Ada Byron King']);
+  assert.equal(c({ consent_marketing: true }).marketing, true);
+  assert.equal(c({ consent_marketing: false }).marketing, false, 'joined on the sign-up page and left the box unticked: a no');
+  assert.equal(c({ source: 'passkit-import', consent_marketing: false }).marketing, null, 'moved over from the earlier card: never asked, which is not a no');
+  assert.equal(c({ source: 'staff', consent_marketing: false }).marketing, null, 'added by staff: never asked either');
+  assert.equal(c({ source: 'passkit-import', consent_marketing: true }).marketing, true, 'a yes on record is a yes wherever they came from');
+  assert.ok(data._internals.COLUMNS.split(',').includes('consent_marketing'));
+});
+
+test('customer list: visits, free drinks and the last visit come from the scan history; unknown is null, never 0', () => {
+  const stampOld = new Date(now - 5 * DAY).toISOString(), drink = new Date(now - DAY).toISOString(), marco = new Date(now - 100 * DAY).toISOString();
+  const seen = { [uuid(1)]: [7, 1, stampOld, drink], [uuid(2)]: [3, 0, marco, marco] };
+  const rows = data.withVisits(copyOf(), seen);
+  const [zara, marcoRow, amira] = rows.map(data.customer);
+  // Zara: the row's own last stamp is newer than the history's and stays; her last visit is yesterday's free drink
+  assert.deepEqual([zara.visits, zara.redeems, zara.lastVisit, zara.lastSeen], [7, 1, MEMBERS[0].last_visit_at, drink]);
+  // Marco: the history holds a later stamp than the row does, and the row's date moves up to it
+  assert.deepEqual([marcoRow.visits, marcoRow.redeems, marcoRow.lastVisit, marcoRow.lastSeen], [3, 0, marco, marco]);
+  // Amira: the history was read and she is not in it. That is a known 0.
+  assert.deepEqual([amira.visits, amira.redeems, amira.lastVisit, amira.lastSeen], [0, 0, null, null]);
+  assert.deepEqual(data.listCustomers(rows, { now, filter: 'quiet' }).rows.map((r) => r.name), ['Amira Jones', 'Marco Bianchi'], 'a hundred days is still not seen in ninety');
+
+  const list = (o) => data.listCustomers(rows, { now, ...o }).rows.map((r) => r.name);
+  assert.deepEqual(list({ sort: 'visits' }), ['Zara Khan', 'Marco Bianchi', 'Amira Jones']);
+  assert.deepEqual(list({ sort: 'visits', dir: 'asc' }), ['Amira Jones', 'Marco Bianchi', 'Zara Khan']);
+  assert.deepEqual(list({ sort: 'drinks' })[0], 'Zara Khan');
+  assert.deepEqual(list({ sort: 'seen' }), ['Zara Khan', 'Marco Bianchi', 'Amira Jones']);
+  assert.deepEqual(list({ sort: 'first' }), ['Amira Jones', 'Marco Bianchi', 'Zara Khan']);
+  assert.deepEqual(list({ sort: 'surname' }), ['Marco Bianchi', 'Amira Jones', 'Zara Khan']);
+  assert.deepEqual(list({ sort: 'surname', dir: 'desc' }), ['Zara Khan', 'Amira Jones', 'Marco Bianchi']);
+  assert.deepEqual(list({ sort: 'nonsense; drop' }), ['Amira Jones', 'Marco Bianchi', 'Zara Khan'], 'an unknown sort is by name');
+
+  // The history could not be read: nothing is counted, and the last visit is the row's own date
+  const blind = data.withVisits(copyOf(), null).map(data.customer);
+  assert.deepEqual(blind.map((r) => [r.visits, r.redeems]), [[null, null], [null, null], [null, null]]);
+  assert.deepEqual(blind.map((r) => r.lastSeen), MEMBERS.map((m) => m.last_visit_at));
+  // and a row nobody annotated (the one-customer view reads its row fresh) claims nothing either
+  assert.deepEqual([data.customer(MEMBERS[0]).visits, data.customer(MEMBERS[0]).lastSeen], [null, MEMBERS[0].last_visit_at]);
+  assert.deepEqual([data.later(null, null), data.later('nonsense', null), data.later(null, drink), data.later(drink, stampOld)], [null, null, drink, drink]);
+});
+
+test('customer list: one call beside the customers for the visits, on the shop clock; without the function the customers still list', async () => {
+  data.dropCache();
+  const asked = [];
+  const select = async (table, query) => { asked.push(['select', table, query]); return copyOf(); };
+  const stamp = new Date(now - 3 * DAY).toISOString();
+  const db = { select, rpc: async (fn, args) => { asked.push(['rpc', fn, args]); return { [uuid(3)]: [2, 0, stamp, stamp] }; } };
+  const env = { SUPABASE_URL: 'https://visits.test' };
+  const rows = await data.loadMembers({ db, env, tz: 'Asia/Dubai', force: true });
+  assert.deepEqual(asked.filter((a) => a[0] === 'rpc'), [['rpc', 'member_visits', { tz: 'Asia/Dubai' }]]);
+  assert.ok(asked.find((a) => a[0] === 'select')[2].includes('consent_marketing'));
+  assert.deepEqual(rows.map((r) => [r.visits, r.last_seen_at]), [[0, MEMBERS[0].last_visit_at], [0, MEMBERS[1].last_visit_at], [2, stamp]]);
+  const n = asked.length;
+  await data.loadMembers({ db, env, tz: 'Asia/Dubai' });
+  assert.equal(asked.length, n, 'kept for a minute: the second read asks nothing');
+
+  // The function is not in this cafe's database yet (PostgREST answers 404), or it stalls: the customers still list.
+  for (const rpc of [async () => { const e = new Error('Could not find the function public.member_visits'); e.status = 404; throw e; }, undefined, async () => [], async () => null]) {
+    const without = await quiet(() => data.loadMembers({ db: { select, rpc }, env, force: true }));
+    assert.deepEqual(without.map((r) => r.visits), [null, null, null]);
+    assert.deepEqual(data.listCustomers(without, { now }).rows.map((r) => r.name), ['Amira Jones', 'Marco Bianchi', 'Zara Khan']);
+  }
+  // The customers themselves not answering is still a failure, and is not kept
+  await assert.rejects(quiet(() => data.loadMembers({ db: { select: async () => { throw new Error('down'); }, rpc: db.rpc }, env, force: true })), /down/);
+  data.dropCache();
+});
+
+test('customer list: a stamp added on the dashboard is a visit today, once', async () => {
+  data.dropCache();
+  const yesterday = new Date(now - DAY).toISOString();
+  const db = { select: async () => [{ ...MEMBERS[2] }], rpc: async () => ({ [uuid(3)]: [1, 0, yesterday, yesterday] }) };
+  const rows = await data.loadMembers({ db, env: { SUPABASE_URL: 'https://patch.test' }, tz: 'Europe/London', force: true });
+  const at = new Date().toISOString();
+  await data.patchMember(uuid(3), { points: 1, last_visit_at: at });
+  assert.deepEqual([rows[0].visits, rows[0].last_seen_at, rows[0].points], [2, at, 1]);
+  await data.patchMember(uuid(3), { points: 2, last_visit_at: new Date().toISOString() });
+  assert.equal(rows[0].visits, 2, 'a second stamp the same day is the same visit');
+  await data.patchMember(uuid(3), { points: 1 });
+  assert.deepEqual([rows[0].visits, rows[0].points], [2, 1], 'points taken off are not a visit');
+  await data.patchMember(uuid(99), { points: 5, last_visit_at: at });   // nobody on the list: nothing happens
+  data.dropCache();
+  // where the history was not read there is no count to add to
+  const blind = await quiet(() => data.loadMembers({ db: { select: db.select, rpc: async () => { throw new Error('down'); } }, env: { SUPABASE_URL: 'https://patch.test' }, force: true }));
+  await data.patchMember(uuid(3), { points: 1, last_visit_at: at });
+  assert.deepEqual([blind[0].visits, blind[0].last_seen_at], [null, at]);
+  data.dropCache();
+});
+
+test('customer list: the same view as the Customers tab, a hundred at a time, every column in each row', async () => {
+  const h = handlerWith({ loadMembers: async () => data.withVisits(copyOf(), { [uuid(2)]: [4, 1, null, null] }) });
+  const cookie = await signedIn(h);
+  const r = await call(h, { url: '/api/dashboard?view=customers&filter=all&size=100&sort=visits', cookie });
+  assert.deepEqual([r.status, r.body.size, r.body.total, r.body.page], [200, 100, 3, 1]);
+  assert.deepEqual(r.body.rows.map((x) => [x.first, x.last, x.visits, x.redeems]), [['Marco', 'Bianchi', 4, 1], ['Amira', 'Jones', 0, 0], ['Zara', 'Khan', 0, 0]]);
+  assert.equal((await call(h, { url: '/api/dashboard?view=customers&size=5000', cookie })).body.size, 200, 'never more than two hundred in one reply');
+  assert.equal((await call(h, { url: '/api/dashboard?view=customers&size=100' })).status, 401, 'and never without signing in');
+});
+
+test('one customer: their last stamp is the newest in their history when the row holds an older one, or none', async () => {
+  const stamp = new Date(now - 120 * DAY).toISOString();
+  const events = [
+    { action: 'lookup', points: 0, occurred_at: new Date(now - DAY).toISOString() },
+    { action: 'redeem', points: 9, occurred_at: new Date(now - 90 * DAY).toISOString() },
+    { action: 'add', points: 1, occurred_at: stamp },
+    { action: 'add', points: 1, occurred_at: new Date(now - 150 * DAY).toISOString() },
+  ];
+  const h = handlerWith({ listMemberEvents: async () => events });
+  const cookie = await signedIn(h);
+  const amira = await call(h, { url: `/api/dashboard?view=customer&id=${uuid(3)}`, cookie });   // no date on the row
+  assert.equal(amira.body.customer.lastVisit, stamp, 'a free drink or a lookup is not a stamp');
+  const marco = await call(h, { url: `/api/dashboard?view=customer&id=${uuid(2)}`, cookie });   // 200 days ago on the row
+  assert.equal(marco.body.customer.lastVisit, stamp);
+  const zara = await call(h, { url: `/api/dashboard?view=customer&id=${uuid(1)}`, cookie });    // the row's own date is newer, and stays
+  assert.equal(zara.body.customer.lastVisit, MEMBERS[0].last_visit_at);
+  const down = handlerWith({ listMemberEvents: async () => { throw new Error('down'); } });
+  const blind = await call(down, { url: `/api/dashboard?view=customer&id=${uuid(3)}`, cookie: await signedIn(down) });
+  assert.deepEqual([blind.status, blind.body.customer.lastVisit, blind.body.history], [200, null, null]);
+});
+
+test('the page: a Customer list tab with every column on every screen, and what a visit is', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard', 'index.html'), 'utf8');
+  assert.ok(html.includes('data-tab="list"') && html.includes('>Customer list</span>'));
+  const section = html.slice(html.indexOf('<section id="tab-list"'), html.indexOf('<section id="tab-history"'));
+  for (const col of ['First name', 'Last name', 'Email', 'Mobile', 'Points', 'Visits', 'Free drinks', 'Last visit', 'Joined', 'Offers and news']) {
+    assert.ok(section.includes(`>${col}<`), col);
+  }
+  assert.ok(!section.includes('hide-s'), 'no column is hidden on a phone: the list is the whole record');
+  assert.ok(html.includes("'A visit is a day they were given a stamp or claimed a free drink.'"));
+  assert.ok(html.includes("'Not asked'"), 'never asked is said, not shown as a no');
+  // the list's sort buttons are its own: the Customers tab binds every button[data-sort]
+  assert.ok(!section.includes('data-sort='));
+  assert.ok(/\['overview', 'customers', 'list', 'history'\]/.test(html), 'opening a tab hides the other three');
 });

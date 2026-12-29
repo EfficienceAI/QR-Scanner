@@ -78,3 +78,20 @@ test('the scan predicate is identical everywhere it is written out', () => {
 test('points is nullable, so an unknown backfill amount is not stored as zero', () => {
   assert.match(SQL, /alter\s+column\s+points\s+drop\s+not\s+null/i);
 });
+
+test('member_visits takes tz and answers with one JSON value, in the order lib/dashboard-data reads it', () => {
+  // One value, not a set of rows: PostgREST stops a set at 1,000 and a cafe has more customers than that.
+  const found = [...SQL.matchAll(/create\s+or\s+replace\s+function\s+public\.(\w*?)member_visits\s*\(([^)]*)\)\s*returns\s+(\w+)/gi)];
+  assert.ok(found.length >= 1, `no definition of member_visits found in ${FILES.join(', ')}`);
+  for (const m of found) {
+    assert.deepEqual(names(m[2]), ['tz'], `${m[1]}member_visits: loadVisits posts { tz }`);
+    assert.equal(m[3].toLowerCase(), 'jsonb', `${m[1]}member_visits`);
+  }
+  // withVisits reads [visits, free drinks, last stamp, last visit] by position, so every copy builds exactly that
+  const arrays = (SQL.match(/jsonb_build_array\([^)]*\)/gi) || []).map((s) => s.replace(/\s+/g, ''));
+  assert.equal(arrays.length, found.length);
+  for (const a of arrays) assert.equal(a, 'jsonb_build_array(p.visits,p.redeems,p.last_add,p.last_at)');
+  // a visit is a stamp or a free drink: never a lookup, never points taken off
+  const filters = SQL.match(/where e\.action in \('add', 'redeem'\)\s+group by k\.id/gi) || [];
+  assert.equal(filters.length, found.length, 'every copy counts the same rows');
+});
