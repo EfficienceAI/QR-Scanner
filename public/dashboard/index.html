@@ -60,7 +60,7 @@
   header.top .eyebrow { color: var(--ink-3); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
   header.top h1 { margin: 2px 0 0; font-size: 22px; letter-spacing: -0.01em; }
   header.top .acts { display: flex; gap: 8px; }
-  nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; }
+  nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; overflow-y: hidden; }
   nav.tabs button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--ink-2); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
   nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -128,6 +128,12 @@
   .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line-2); font-size: 13px; color: var(--ink-2); }
   .empty { padding: 36px 16px; text-align: center; color: var(--ink-3); }
   .plus { color: var(--good); font-weight: 600; } .minus { color: var(--bad); font-weight: 600; }
+  /* The customer list: every column on every screen. It scrolls sideways, under a first column that stays where it is. */
+  table.sheet { border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+  table.sheet th, table.sheet td { padding: 9px 12px; }
+  table.sheet th:first-child, table.sheet td:first-child { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 var(--line-2); }
+  table.sheet td:first-child { background: var(--surface); }
+  table.sheet tbody tr.click:hover td:first-child { background: var(--surface-2); }
 
   /* customer panel */
   dialog { border: 0; padding: 0; background: var(--surface); color: var(--ink); width: min(440px, 100vw); max-width: 100vw; height: 100vh; height: 100dvh; max-height: none; margin: 0 0 0 auto; box-shadow: -12px 0 40px rgba(0,0,0,0.18); }
@@ -157,6 +163,11 @@
   .hist li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-2); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+  .show-s { display: none; }
+  /* On a wide screen the list is given the room its ten columns need; the header and the tabs stay where they are. */
+  @media (min-width: 1161px) {
+    #tab-list { position: relative; left: 50%; transform: translateX(-50%); width: min(1440px, calc(100vw - 40px)); }
+  }
   @media (max-width: 860px) {
     .charts, .lists { grid-template-columns: 1fr; }
   }
@@ -167,6 +178,9 @@
     .tile .val { font-size: 26px; }
     header.top h1 { font-size: 19px; }
     .hide-s { display: none; }
+    .show-s { display: inline; }
+    /* four tabs across a phone without the last one sliding off the edge */
+    nav.tabs button { padding: 10px 12px; }
     th, td { padding: 10px 12px; }
     .btn .t { display: none; }
   }
@@ -215,6 +229,7 @@
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
     <button role="tab" data-tab="customers" aria-selected="false">Customers</button>
+    <button role="tab" data-tab="list" aria-selected="false" aria-label="Customer list"><span class="hide-s">Customer list</span><span class="show-s">List</span></button>
     <button role="tab" data-tab="history" aria-selected="false">History</button>
   </nav>
 
@@ -281,6 +296,35 @@
     </div>
   </section>
 
+  <section id="tab-list" hidden>
+    <div class="row">
+      <div class="search"><svg class="i"><use href="#i-search"/></svg><label class="sr" for="lq">Search the customer list</label><input id="lq" type="search" placeholder="Search name, email or mobile" autocomplete="off"></div>
+      <div class="note num" id="listNote"></div>
+    </div>
+    <div class="card">
+      <div class="tablewrap">
+        <table class="sheet">
+          <thead><tr>
+            <th><button data-lsort="first">First name</button></th>
+            <th><button data-lsort="surname">Last name</button></th>
+            <th>Email</th>
+            <th>Mobile</th>
+            <th class="r"><button data-lsort="points">Points</button></th>
+            <th class="r"><button data-lsort="visits">Visits</button></th>
+            <th class="r"><button data-lsort="drinks">Free drinks</button></th>
+            <th><button data-lsort="seen">Last visit</button></th>
+            <th><button data-lsort="joined">Joined</button></th>
+            <th>Offers and news</th>
+          </tr></thead>
+          <tbody id="listBody"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="listEmpty" hidden>No customers match.</div>
+      <div class="pager"><span id="listCount"></span><span><button class="btn" type="button" id="listPrev">Previous</button> <button class="btn" type="button" id="listNext">Next</button></span></div>
+    </div>
+    <p class="note since" id="listSince" style="margin-top:12px"></p>
+  </section>
+
   <section id="tab-history" hidden>
     <div class="row">
       <div class="chips" id="histChips" role="group" aria-label="Show">
@@ -342,7 +386,7 @@
 (function () {
   'use strict';
   var API = '/api/dashboard';
-  var state = { tz: 'Europe/London', range: '30d', cost: 9, cust: { q: '', filter: 'all', sort: 'name', dir: '', page: 1 }, hist: { type: 'all', page: 1, shown: 0 }, open: null, overview: null, months: 1, since: {}, earlier: false, maxDelta: 0 };
+  var state = { tz: 'Europe/London', range: '30d', cost: 9, cust: { q: '', filter: 'all', sort: 'name', dir: '', page: 1 }, list: { q: '', sort: 'first', dir: '', page: 1, known: true }, hist: { type: 'all', page: 1, shown: 0 }, open: null, overview: null, months: 1, since: {}, earlier: false, maxDelta: 0 };
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- small helpers
@@ -433,14 +477,15 @@
   });
 
   // ---------- tabs
-  var loaded = { customers: false, history: false };
+  var loaded = { customers: false, list: false, history: false };
   document.querySelectorAll('nav.tabs button').forEach(function (b) {
     b.addEventListener('click', function () { openTab(b.getAttribute('data-tab')); });
   });
   function openTab(name) {
     document.querySelectorAll('nav.tabs button').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === name)); });
-    ['overview', 'customers', 'history'].forEach(function (t) { $('tab-' + t).hidden = t !== name; });
+    ['overview', 'customers', 'list', 'history'].forEach(function (t) { $('tab-' + t).hidden = t !== name; });
     if (name === 'customers' && !loaded.customers) loadCustomers();
+    if (name === 'list' && !loaded.list) loadList();
     if (name === 'history' && !loaded.history) loadHistory(true);
   }
   function press(group, attr, value) {
@@ -449,6 +494,7 @@
   $('refreshBtn').addEventListener('click', function () {
     loadOverview(true);
     if (loaded.customers) loadCustomers();
+    if (loaded.list) loadList();
     if (loaded.history) loadHistory(true);
   });
 
@@ -464,6 +510,7 @@
     var first = [s.events, s.signups].filter(Boolean).sort()[0];
     $('sinceNote').hidden = !first; if (first) $('sinceNote').textContent = 'Records start on ' + longDay(first) + '.' + cant;
     $('histSince').hidden = !s.events; if (s.events) $('histSince').textContent = 'History starts on ' + longDay(s.events) + '.' + cant;
+    if (loaded.list) listSince(state.list.known);
   }
   $('rangeSeg').addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b) return;
@@ -656,6 +703,72 @@
     }).catch(function (e) { if (e.message !== 'signed_out') { clear($('custBody')); $('custEmpty').hidden = false; $('custEmpty').textContent = e.message; } });
   }
 
+  // ---------- customer list: every customer with everything held about them, a hundred to a page.
+  // The same request as the Customers tab (view=customers), with no filter and every column shown, on a phone too.
+  var LIST_SIZE = 100, LIST_WORDS = { first: 1, surname: 1 }, lqTimer = null;
+  function listDir(s, d) { return d || (LIST_WORDS[s] ? 'asc' : 'desc'); }
+  $('lq').addEventListener('input', function () {
+    clearTimeout(lqTimer); var v = this.value;
+    lqTimer = setTimeout(function () { state.list.q = v; state.list.page = 1; loadList(); }, 220);
+  });
+  document.querySelectorAll('th button[data-lsort]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var s = b.getAttribute('data-lsort'), c = state.list;
+      if (c.sort === s) c.dir = listDir(s, c.dir) === 'asc' ? 'desc' : 'asc';
+      else { c.sort = s; c.dir = listDir(s, ''); }
+      c.page = 1; loadList();
+    });
+  });
+  $('listPrev').addEventListener('click', function () { if (state.list.page > 1) { state.list.page -= 1; loadList(); } });
+  $('listNext').addEventListener('click', function () { state.list.page += 1; loadList(); });
+  // A count the scan history could not give is a dash, never a 0 nobody counted.
+  function counted(v) { return v === null || v === undefined ? '–' : n0(v); }
+  function loadList() {
+    loaded.list = true;
+    var c = state.list;
+    api('GET', '?view=customers&filter=all&size=' + LIST_SIZE + '&q=' + encodeURIComponent(c.q) + '&sort=' + c.sort + '&dir=' + c.dir + '&page=' + c.page).then(function (j) {
+      state.cost = j.redeemCost || state.cost; setMax(j.maxDelta);
+      var body = $('listBody'); clear(body); var known = !j.rows.length;
+      j.rows.forEach(function (r) {
+        if (r.visits !== null && r.visits !== undefined) known = true;
+        // true or false is what they answered on the sign-up page; anyone else was never asked there
+        var asked = r.marketing === true || r.marketing === false;
+        var tr = el('tr', { 'class': 'click', tabindex: '0' }, [
+          el('td', null, [el('strong', { text: r.first || r.name })]),
+          el('td', { text: r.last || '' }),
+          el('td', { 'class': 'muted', text: r.email || '' }),
+          el('td', { 'class': 'muted num', text: r.phone || '' }),
+          el('td', { 'class': 'r num' }, [el('span', { 'class': 'pill' + (r.points >= state.cost ? ' go' : ''), text: n0(r.points) })]),
+          el('td', { 'class': 'r num', text: counted(r.visits) }),
+          el('td', { 'class': 'r num', text: counted(r.redeems) }),
+          el('td', { 'class': 'muted', text: r.lastSeen ? day(r.lastSeen) : 'Never' }),
+          el('td', { 'class': 'muted', text: r.joined ? day(r.joined) : 'Earlier card' }),
+          el('td', { 'class': asked ? '' : 'muted', text: asked ? (r.marketing ? 'Yes' : 'No') : 'Not asked' })
+        ]);
+        tr.addEventListener('click', function () { openCustomer(r.id); });
+        tr.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') openCustomer(r.id); });
+        body.appendChild(tr);
+      });
+      $('listEmpty').textContent = 'No customers match.'; $('listEmpty').hidden = j.rows.length > 0;
+      var from = j.total ? (j.page - 1) * j.size + 1 : 0, to = Math.min(j.total, j.page * j.size);
+      $('listCount').textContent = j.total ? n0(from) + ' to ' + n0(to) + ' of ' + plural(j.total, 'customer', 'customers') : '';
+      $('listNote').textContent = j.total ? plural(j.total, 'customer', 'customers') : '';
+      $('listPrev').disabled = j.page <= 1; $('listNext').disabled = to >= j.total;
+      document.querySelectorAll('th button[data-lsort]').forEach(function (b) {
+        var on = b.getAttribute('data-lsort') === c.sort, old = b.querySelector('svg'); if (old) b.removeChild(old);
+        if (on) b.appendChild(icon(listDir(c.sort, c.dir) === 'asc' ? 'up' : 'down'));
+      });
+      c.known = known; listSince(known);
+    }).catch(function (e) { if (e.message !== 'signed_out') { clear($('listBody')); $('listEmpty').hidden = false; $('listEmpty').textContent = e.message; } });
+  }
+  // What a visit is, said once under the list; and, as everywhere on this page, that nothing from before the records begin is in it.
+  function listSince(known) {
+    var s = state.since || {};
+    $('listSince').textContent = known
+      ? 'A visit is a day they were given a stamp or claimed a free drink.' + (state.earlier && s.events ? ' Visits before ' + longDay(s.events) + " can't be added yet." : '')
+      : 'Visits and free drinks are not available right now.';
+  }
+
   // ---------- history
   var WHAT = { add: 'Stamp added', redeem: 'Free drink redeemed', remove: 'Points taken off' };
   function what(action, points) { return action === 'add' && points > 1 ? 'Points added' : (WHAT[action] || action); }
@@ -755,6 +868,7 @@
       c.points = j.points; setPoints(j.points); $('confirm').hidden = true;
       msg.className = 'done'; msg.textContent = (d > 0 ? 'Added ' : 'Took off ') + plural(Math.abs(d), 'point', 'points') + '. ' + c.name + ' now has ' + n0(j.points) + '.';
       if (loaded.customers) loadCustomers();
+      if (loaded.list) loadList();
       if (loaded.history) loadHistory(true);
       loadOverview();
       api('GET', '?view=customer&id=' + encodeURIComponent(c.id)).then(function (k) { if (state.open && state.open.id === c.id) { var keep = k.customer; keep.points = j.points; state.open = keep; renderCustomer(keep, k.history); } }).catch(function () {});

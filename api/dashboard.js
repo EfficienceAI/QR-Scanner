@@ -8,7 +8,7 @@
  *   POST {action:'adjust', id, delta}      -> add or take off points (cookie)
  *   GET  ?view=session                     -> is the dashboard on, am I signed in
  *   GET  ?view=overview&range=7d|30d|90d|months   (months: by month, from the month the records begin)
- *   GET  ?view=customers&q=&filter=&sort=&dir=&page=
+ *   GET  ?view=customers&q=&filter=&sort=&dir=&page=&size=   (the Customers tab, and the Customer list tab at 100 a page)
  *   GET  ?view=customer&id=
  *   GET  ?view=history&type=all|add|redeem|remove&page=
  *
@@ -127,7 +127,7 @@ function createHandler(deps = {}) {
   const env = deps.env || process.env;
   const scanner = deps.scanner || ((...a) => require('./loyalty')(...a));
   const getById = deps.getById || ((id) => members.getById(id, { db }));
-  const loadMembers = deps.loadMembers || ((o = {}) => data.loadMembers({ db, env, ...o }));
+  const loadMembers = deps.loadMembers || ((o = {}) => data.loadMembers({ db, env, tz: shop(env).tz, ...o }));
   const registrations = deps.registrationsForSerial || ((serial) => members.registrationsForSerial(serial, { db }));
 
   /** Is one of our own cards on a phone for this customer? */
@@ -224,7 +224,11 @@ function createHandler(deps = {}) {
         if (!member) return send(res, 404, { ok: false, error: 'member_not_found' });
         let events = null;
         try { events = await data.customerHistory(member, { listMemberEvents: deps.listMemberEvents }); } catch { events = null; }
-        return send(res, 200, { ok: true, redeemCost: cfg.redeemCost, maxDelta: cfg.maxDelta, customer: data.customer(member), history: events });
+        // Their last stamp is the later of the row's own date and the newest stamp in the history just read:
+        // the row's date has only been kept since the cards became ours (see withVisits in lib/dashboard-data.js).
+        const stamp = (events || []).find((e) => e.action === 'add');
+        const shown = stamp ? { ...member, last_visit_at: data.later(member.last_visit_at, stamp.at) } : member;
+        return send(res, 200, { ok: true, redeemCost: cfg.redeemCost, maxDelta: cfg.maxDelta, customer: data.customer(shown), history: events });
       }
       if (view === 'history') {
         const rows = await loadMembers();
